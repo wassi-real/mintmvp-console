@@ -1319,6 +1319,8 @@ export type Database = {
 					description: string;
 					id: string;
 					name: string;
+					orb_color: string;
+					orb_style: string;
 					organization_id: string;
 					priority: string;
 					production_url: string | null;
@@ -1333,6 +1335,8 @@ export type Database = {
 					description?: string;
 					id?: string;
 					name: string;
+					orb_color?: string;
+					orb_style?: string;
 					organization_id: string;
 					priority?: string;
 					production_url?: string | null;
@@ -1347,6 +1351,8 @@ export type Database = {
 					description?: string;
 					id?: string;
 					name?: string;
+					orb_color?: string;
+					orb_style?: string;
 					organization_id?: string;
 					priority?: string;
 					production_url?: string | null;

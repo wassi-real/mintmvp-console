@@ -63,6 +63,7 @@
 			items: [
 				{ id: 'start', label: 'Quick start' },
 				{ id: 'authentication', label: 'Authentication' },
+				{ id: 'skill', label: 'Project skill' },
 				{ id: 'limits', label: 'Rate limits' },
 				{ id: 'errors', label: 'Errors' }
 			]
@@ -202,8 +203,8 @@
 				<h2>Quick start</h2>
 				<ol>
 					<li>In a project, open <strong>Connect agent</strong> and create a key. It is shown once.</li>
-					<li>Copy the agent prompt from that page. The key is already filled in.</li>
-					<li>Paste it into Claude Code, Cursor, Codex or any agent that can make HTTP requests.</li>
+					<li>Copy the agent prompt and the project skill from that page. The key is filled in on the prompt.</li>
+					<li>Paste the prompt into Claude Code, Cursor, Codex or any agent that can make HTTP requests. The agent should also call <code>GET /api/v1/skill</code> at the start of each session.</li>
 					<li>Approve its plans on the <strong>Today</strong> page. The agent does the rest.</li>
 				</ol>
 				{@render sample('prompt', prompt, 'Agent prompt')}
@@ -222,6 +223,22 @@
 					<code>cursor-laptop</code>. Claims, notes and history use this name. Without it, the key name is
 					used. Keep the name the same between requests, or your own claim will look like someone else’s.
 				</p>
+			</section>
+
+			<section id="skill">
+				<h2>Project skill</h2>
+				<p>
+					<code>GET /api/v1/skill</code> returns a markdown skill for this project only. It tells the agent to
+					capture a report, resolve it into a spec, break that into milestone outcomes, then write tasks. The
+					roadmap is drawn from the dates. It also lists the open tasks. The key cannot see another project, so
+					the skill cannot include one.
+				</p>
+				<p>
+					Connect agent also shows the same skill, ready to copy into Claude Code or Cursor project rules. The
+					copy on that page has no key in it. The key stays in the Authorization header.
+				</p>
+				{@render sample('skill', curl('GET', '/api/v1/skill'), 'Read the skill')}
+				<pre><code>{`{ "skill": "# Skill: Your project\\n..." }`}</code></pre>
 			</section>
 
 			<section id="limits">
@@ -698,8 +715,8 @@ X-RateLimit-Remaining: 0
 	}
 	article h1 {
 		margin-top: 0.6rem;
-		font-size: clamp(2.4rem, 5vw, 4rem);
-		line-height: 1.02;
+		font-size: clamp(1.75rem, 3vw, 2.15rem);
+		line-height: 1.15;
 		letter-spacing: -0.04em;
 	}
 	.lead {
@@ -713,7 +730,7 @@ X-RateLimit-Remaining: 0
 		scroll-margin-top: 5.5rem;
 	}
 	section h2 {
-		font-size: 1.7rem;
+		font-size: 1.25rem;
 		letter-spacing: -0.03em;
 	}
 	section p,

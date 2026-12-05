@@ -12,7 +12,8 @@ export type FieldType =
 	| 'money'
 	| 'url'
 	| 'checkbox'
-	| 'tags';
+	| 'tags'
+	| 'checks';
 
 export interface Field {
 	name: string;
@@ -42,7 +43,7 @@ export function fieldDefaults(fields: readonly Field[]): FieldValues {
 	for (const field of fields) {
 		if (field.initial !== undefined) values[field.name] = field.initial;
 		else if (field.type === 'checkbox') values[field.name] = false;
-		else if (field.type === 'tags') values[field.name] = [];
+		else if (field.type === 'tags' || field.type === 'checks') values[field.name] = [];
 		else values[field.name] = '';
 	}
 	return values;

@@ -1,4 +1,6 @@
+import { defaultOrb } from '#lib/orbs.ts';
 import { workspaceContext } from '#lib/server/context.ts';
+import { readOrbs } from '#lib/server/orbs.ts';
 import { needsAcross } from '#lib/server/work.ts';
 import type { PageServerLoad } from './$types';
 
@@ -31,12 +33,14 @@ export const load: PageServerLoad = async (event) => {
 	const projectNames = Object.fromEntries(all.map((project) => [project.id, project.name]));
 	const needsByProject = new Map<string, number>();
 	for (const need of work.needs) needsByProject.set(need.projectId, (needsByProject.get(need.projectId) ?? 0) + 1);
+	const marks = await readOrbs(supabase, ids);
 
 	return {
 		projects: all.map((project) => ({
 			...project,
 			needs: needsByProject.get(project.id) ?? 0,
-			moving: work.moving.get(project.id) ?? 0
+			moving: work.moving.get(project.id) ?? 0,
+			orb: marks.orbs.get(project.id) ?? defaultOrb
 		})),
 		needs: work.needs,
 		workReady: work.ready,

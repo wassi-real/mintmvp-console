@@ -8,6 +8,8 @@
 	import House from '@lucide/svelte/icons/house';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import MenuIcon from '@lucide/svelte/icons/menu';
+	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
+	import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Settings from '@lucide/svelte/icons/settings';
@@ -18,6 +20,7 @@
 	import { fade, fly } from 'svelte/transition';
 	import { page } from '$app/state';
 	import Avatar from '#lib/components/Avatar.svelte';
+	import ProjectOrb from '#lib/components/ProjectOrb.svelte';
 	import Menu from '#lib/components/Menu.svelte';
 	import { projectStatus, role as roleOption } from '#lib/constants.ts';
 	import { initials } from '#lib/format.ts';
@@ -31,6 +34,65 @@
 	const rail = $derived(Boolean(projectId));
 
 	let drawer = $state(false);
+	/** Full sidebar is on until the person collapses it. Remembered on this browser. */
+	let collapsed = $state(false);
+
+	$effect(() => {
+		collapsed = localStorage.getItem('mint-sidebar') === 'closed';
+	});
+
+	const tips = new Set<HTMLElement>();
+
+	function clearTips() {
+		for (const bubble of tips) bubble.remove();
+		tips.clear();
+	}
+
+	function toggleSidebar() {
+		clearTips();
+		collapsed = !collapsed;
+		localStorage.setItem('mint-sidebar', collapsed ? 'closed' : 'open');
+	}
+
+	function tip(node: HTMLElement, label: string) {
+		let bubble: HTMLDivElement | null = null;
+		const hide = () => {
+			if (!bubble) return;
+			tips.delete(bubble);
+			bubble.remove();
+			bubble = null;
+		};
+		const show = () => {
+			hide();
+			if (!label) return;
+			bubble = document.createElement('div');
+			bubble.className = 'os-tooltip';
+			bubble.textContent = label;
+			const box = node.getBoundingClientRect();
+			bubble.style.top = `${box.top + box.height / 2}px`;
+			bubble.style.left = `${box.right + 12}px`;
+			tips.add(bubble);
+			document.body.appendChild(bubble);
+		};
+		node.addEventListener('mouseenter', show);
+		node.addEventListener('mouseleave', hide);
+		node.addEventListener('pointerdown', hide);
+		node.addEventListener('blur', hide);
+		return {
+			update(next: string) {
+				label = next;
+				if (!next) hide();
+				else if (bubble) bubble.textContent = next;
+			},
+			destroy() {
+				hide();
+				node.removeEventListener('mouseenter', show);
+				node.removeEventListener('mouseleave', hide);
+				node.removeEventListener('pointerdown', hide);
+				node.removeEventListener('blur', hide);
+			}
+		};
+	}
 	let theme = $state<'dark' | 'light'>('dark');
 	$effect(() => {
 		theme = data.theme;
@@ -38,6 +100,7 @@
 	$effect(() => {
 		void path;
 		drawer = false;
+		clearTips();
 	});
 
 	function toggleTheme() {
@@ -97,7 +160,24 @@
 	};
 </script>
 
-{#snippet sidebar(compact: boolean)}
+{#snippet sidebar(compact: boolean, toggleable = true)}
+	{#if toggleable}
+		<div class="mb-2 flex {compact ? 'justify-center' : ''}">
+			<button
+				type="button"
+				class="btn btn-ghost {compact ? 'btn-icon' : ''}"
+				aria-label={compact ? 'Show sidebar' : 'Hide sidebar'}
+				use:tip={compact ? 'Show sidebar' : ''}
+				onclick={toggleSidebar}
+			>
+				{#if compact}
+					<PanelLeftOpen size={20} />
+				{:else}
+					<PanelLeftClose size={20} /> Hide sidebar
+				{/if}
+			</button>
+		</div>
+	{/if}
 	<!-- Workspace switcher -->
 	<Menu>
 		{#snippet trigger({ open, toggle })}
@@ -108,11 +188,13 @@
 					: ''}"
 				aria-haspopup="true"
 				aria-expanded={open}
-				title={compact ? `${data.workspace.name} (switch workspace)` : undefined}
+				use:tip={compact ? data.workspace.name : ''}
 				onclick={toggle}
 			>
 				<span
-					class="flex size-11 shrink-0 items-center justify-center rounded-block bg-accent text-[0.95rem] font-bold text-accent-fg"
+					class="flex shrink-0 items-center justify-center rounded-block bg-accent font-bold text-accent-fg {compact
+						? 'size-8 text-xs'
+						: 'size-11 text-[0.95rem]'}"
 					aria-hidden="true"
 				>
 					{initials(data.workspace.name)}
@@ -161,7 +243,7 @@
 						href={link.href}
 						class="nav-item {compact ? 'justify-center px-0!' : ''}"
 						aria-current={link.current ? 'page' : undefined}
-						title={compact ? link.label : undefined}
+						use:tip={compact ? link.label : ''}
 					>
 						<span class="relative shrink-0">
 							<link.icon size={21} />
@@ -201,26 +283,18 @@
 						href="/dashboard/projects/{project.id}"
 						class="nav-item {compact ? 'justify-center px-0!' : ''}"
 						aria-current={current ? 'page' : undefined}
-						title={compact ? project.name : undefined}
+						use:tip={compact ? project.name : ''}
 					>
 						{#if compact}
-							<span
-								class="flex size-9 items-center justify-center rounded-[10px] text-[0.8rem] font-bold transition-colors {current
-									? 'bg-accent text-accent-fg'
-									: 'bg-surface-3 text-fg'}"
-								aria-hidden="true"
-							>
-								{initials(project.name)}
-							</span>
+							<ProjectOrb style={project.orb.style} color={project.orb.color} size={28} />
 							<span class="sr-only">{project.name}</span>
 						{:else}
+							<ProjectOrb style={project.orb.style} color={project.orb.color} size={22} />
+							<span class="flex-1 truncate">{project.name}</span>
 							<span
-								class="mx-1.5 size-2.5 shrink-0 rounded-full {dots[
-									projectStatus(project.status).tone ?? 'neutral'
-								]}"
+								class="size-2 shrink-0 rounded-full {dots[projectStatus(project.status).tone ?? 'neutral']}"
 								aria-hidden="true"
 							></span>
-							<span class="flex-1 truncate">{project.name}</span>
 						{/if}
 					</a>
 				</li>
@@ -230,7 +304,7 @@
 					<a
 						href="/dashboard/projects?new=1"
 						class="nav-item {compact ? 'justify-center px-0!' : ''}"
-						title={compact ? 'New project' : undefined}
+						use:tip={compact ? 'New project' : ''}
 					>
 						<Plus size={21} class="shrink-0" />
 						{#if compact}<span class="sr-only">New project</span>{:else}New project{/if}
@@ -241,7 +315,8 @@
 	</nav>
 
 	<!-- Account -->
-	<div class="mt-3 border-t border-line pt-3">
+	<div class="mt-3 flex items-center gap-1 border-t border-line pt-3 {compact ? 'flex-col' : ''}">
+		<div class="min-w-0 {compact ? 'w-full' : 'flex-1'}">
 		<Menu placement="above">
 			{#snippet trigger({ open, toggle })}
 				<button
@@ -251,10 +326,10 @@
 						: ''}"
 					aria-haspopup="true"
 					aria-expanded={open}
-					title={compact ? 'Your account' : undefined}
+					use:tip={compact ? 'Your account' : ''}
 					onclick={toggle}
 				>
-					<Avatar name={data.me.name} src={data.me.avatarUrl} size={44} />
+					<Avatar name={data.me.name} src={data.me.avatarUrl} size={compact ? 32 : 44} />
 					{#if !compact}
 						<span class="min-w-0 flex-1">
 							<span class="block truncate font-semibold">{data.me.name}</span>
@@ -274,9 +349,9 @@
 			</a>
 			<button type="button" class="menu-item" onclick={toggleTheme}>
 				{#if theme === 'dark'}
-					<Sun size={18} class="text-muted" /> Switch to light theme
+					<Sun size={18} class="text-muted" /> White mode
 				{:else}
-					<Moon size={18} class="text-muted" /> Switch to dark theme
+					<Moon size={18} class="text-muted" /> Dark mode
 				{/if}
 			</button>
 			<div class="my-2 border-t border-line"></div>
@@ -286,6 +361,21 @@
 				</button>
 			</form>
 		</Menu>
+		</div>
+		<button
+			type="button"
+			class="btn btn-ghost btn-icon shrink-0"
+			aria-label={theme === 'dark' ? 'White mode' : 'Dark mode'}
+			aria-pressed={theme === 'light'}
+			use:tip={compact ? (theme === 'dark' ? 'White mode' : 'Dark mode') : ''}
+			onclick={toggleTheme}
+		>
+			{#if theme === 'dark'}
+				<Sun size={18} />
+			{:else}
+				<Moon size={18} />
+			{/if}
+		</button>
 	</div>
 {/snippet}
 
@@ -296,17 +386,16 @@
 	Skip to content
 </a>
 
-<div class="flex h-dvh overflow-hidden bg-surface">
-	<!-- Workspace sidebar (desktop) -->
+<div class="flex h-dvh overflow-hidden bg-bg lg:gap-3 lg:p-3">
 	<aside
-		class="hidden shrink-0 flex-col p-3 transition-[width] duration-300 ease-(--ease) lg:flex {rail
-			? 'w-[5.5rem]'
-			: 'w-[18.5rem]'}"
+		class="float-panel hidden shrink-0 flex-col py-3 transition-[width] duration-300 ease-(--ease) lg:flex {collapsed
+			? 'w-[4.75rem] px-2'
+			: 'w-[18.5rem] px-3'}"
 	>
-		{@render sidebar(rail)}
+		{@render sidebar(collapsed)}
 	</aside>
 
-	<div class="flex min-w-0 flex-1 flex-col lg:py-3 lg:pr-3">
+	<div class="flex min-w-0 flex-1 flex-col">
 		<!-- Top bar (phones and tablets) -->
 		<header class="flex items-center gap-3 border-b border-line px-4 py-3 lg:hidden">
 			<button
@@ -331,16 +420,13 @@
 		</header>
 
 		<!-- The "window": everything the person is working on -->
-		<div
-			id="main"
-			class="flex min-h-0 flex-1 overflow-hidden border-line bg-bg lg:rounded-block-xl lg:border"
-		>
+		<div id="main" class="flex min-h-0 flex-1 gap-3 overflow-hidden">
 			{#if rail}
 				{@render children()}
 			{:else}
-				<main class="min-w-0 flex-1 overflow-y-auto">
+				<main class="float-panel min-w-0 flex-1 overflow-y-auto">
 					{#key path}
-						<div class="mx-auto w-full max-w-6xl animate-rise px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
+						<div class="mx-auto w-full max-w-6xl px-5 py-6 sm:px-8 lg:px-8 lg:py-7">
 							{@render children()}
 						</div>
 					{/key}
@@ -372,7 +458,7 @@
 			>
 				<X size={18} />
 			</button>
-			{@render sidebar(false)}
+			{@render sidebar(false, false)}
 		</aside>
 	</div>
 {/if}

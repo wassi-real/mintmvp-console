@@ -40,11 +40,13 @@
 
 <header class="mb-8 flex flex-wrap items-start justify-between gap-5">
 	<div class="min-w-0 flex-1">
-		<h1 class="text-3xl wrap-break-word sm:text-4xl">{report.title}</h1>
+		<h1 class="text-2xl font-semibold tracking-tight wrap-break-word">{report.title}</h1>
 		<p class="mt-3 flex flex-wrap gap-x-2 gap-y-1 text-muted">
 			<span>{report.created_by || 'Unknown author'}</span>
 			<span aria-hidden="true">·</span>
-			<span>Updated <Time value={report.updated_at} relative /></span>
+			<span>Created <Time value={report.created_at} /></span>
+			<span aria-hidden="true">·</span>
+			<span>Updated <Time value={report.updated_at} /></span>
 			{#if data.folderName}
 				<span aria-hidden="true">·</span><span>In “{data.folderName}”</span>
 			{/if}

@@ -59,7 +59,12 @@ export const workActions = {
 			plan: value('plan'),
 			acceptance: value('acceptance'),
 			base_version: value('base_version'),
-			approve: value('approve') === 'on'
+			approve: value('approve') === 'on',
+			priority: value('priority'),
+			due_at: value('due_at'),
+			milestone_id: value('milestone_id'),
+			spec_id: value('spec_id'),
+			phase: value('phase')
 		});
 		if (!created.ok) return fail(created.status, { message: created.error });
 		redirect(303, workPath(context, created.value.id));

@@ -1,9 +1,9 @@
 <script lang="ts">
-	import Bot from '@lucide/svelte/icons/bot';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Badge from '#lib/components/Badge.svelte';
 	import NeedsYou from '#lib/components/NeedsYou.svelte';
+	import Roadmap from '#lib/components/Roadmap.svelte';
 	import Time from '#lib/components/Time.svelte';
 	import { decisionStatus, projectStatus, workState } from '#lib/constants.ts';
 	import type { PageProps } from './$types';
@@ -25,7 +25,7 @@
 	<title>Today · {data.project.name}</title>
 </svelte:head>
 
-<header class="mb-10 flex flex-wrap items-start justify-between gap-5">
+<header class="mb-8 flex flex-wrap items-start justify-between gap-5">
 	<div class="min-w-0">
 		<div class="flex flex-wrap items-center gap-3">
 			<Badge option={projectStatus(data.project.status)} />
@@ -35,13 +35,13 @@
 				</a>
 			{/each}
 		</div>
-		<h1 class="mt-4 text-4xl sm:text-5xl">Today</h1>
-		<p class="mt-3 max-w-3xl text-lg text-muted">
-			What needs you, what your agents are doing without you, and why anything slipped.
+		<h1 class="mt-3 text-3xl font-semibold tracking-tight">Today</h1>
+		<p class="mt-2 max-w-2xl text-base text-muted">
+			A report captures the ask. A spec makes it clear. A milestone is an outcome. A task is the work. The roadmap below is drawn from the dates.
 		</p>
 	</div>
 	{#if data.canEdit}
-		<a href="{base}/work?new=1" class="btn btn-primary"><Plus size={18} /> New work</a>
+		<a href="{base}/work?new=1" class="btn btn-primary"><Plus size={18} /> New task</a>
 	{/if}
 </header>
 
@@ -51,43 +51,41 @@
 		<code class="mono">20261125120000_work_loop_and_api_limits.sql</code> in the Supabase SQL editor, then refresh.
 	</p>
 {:else if data.canEdit && !data.hasAgentKey}
-	<div class="tile mb-8 flex flex-wrap items-center gap-4 p-5">
-		<span class="flex size-10 shrink-0 items-center justify-center rounded-block bg-accent text-accent-fg">
-			<Bot size={20} />
-		</span>
-		<div class="min-w-0 flex-1">
-			<p class="font-semibold">Connect your agent</p>
-			<p class="text-muted">Create a key and paste one prompt into Claude Code, Cursor or Codex. It does the rest.</p>
-		</div>
-		<a href="{base}/api-keys" class="btn btn-primary btn-sm">Connect agent</a>
-	</div>
+	<p class="mb-8 text-muted">
+		No agent yet. <a class="link" href="{base}/api-keys">Connect one</a> when you are ready.
+	</p>
 {/if}
 
+<Roadmap schedule={data.schedule} {base} />
+
 <section class="mb-12" aria-labelledby="needs-you">
-	<div class="mb-4 flex items-baseline gap-3">
-		<h2 id="needs-you" class="text-2xl">Needs you</h2>
+	<div class="mb-2 flex items-baseline gap-3">
+		<h2 id="needs-you" class="flex items-center gap-2 text-xl font-semibold">
+			<span class="size-2.5 rounded-full bg-warn" aria-hidden="true"></span>
+			Needs you
+		</h2>
 		{#if today.needsYou.length}
 			<span class="rounded-full bg-bad px-2.5 py-0.5 text-[0.8rem] font-bold text-bg tabular-nums">
 				{today.needsYou.length}
 			</span>
 		{/if}
 	</div>
+	<p class="mb-4 text-muted">Approve a plan, decide extra scope, or accept a result.</p>
 	{#if today.needsYou.length === 0}
-		<p class="tile p-5 text-muted">
-			Nothing needs you right now. Plans to approve, scope changes to decide and results to accept show up here.
-		</p>
+		<p class="tile p-5 text-muted">Nothing here.</p>
 	{:else}
 		<NeedsYou cards={today.needsYou} canEdit={data.canEdit} />
 	{/if}
 </section>
 
 <section class="mb-12" aria-labelledby="moving">
-	<h2 id="moving" class="mb-1 text-2xl">Moving without you</h2>
-	<p class="mb-4 text-muted">Claimed work, work any agent can pick up, and accepted work waiting for release.</p>
+	<h2 id="moving" class="mb-1 flex items-center gap-2 text-xl font-semibold">
+		<span class="size-2.5 rounded-full bg-info" aria-hidden="true"></span>
+		Moving
+	</h2>
+	<p class="mb-4 text-muted">An agent has this, or any agent can pick it up.</p>
 	{#if today.moving.length === 0}
-		<p class="tile p-5 text-muted">
-			Nothing is moving. Approve a plan to give your agents something to do.
-		</p>
+		<p class="tile p-5 text-muted">Nothing is moving.</p>
 	{:else}
 		<div class="list">
 			{#each today.moving as card (card.workId)}
@@ -108,10 +106,13 @@
 </section>
 
 <section aria-labelledby="slipped">
-	<h2 id="slipped" class="mb-1 text-2xl">Why it slipped</h2>
-	<p class="mb-4 text-muted">Failed checks, scope that was pushed out, and problems seen again after release. Last 45 days.</p>
+	<h2 id="slipped" class="mb-1 flex items-center gap-2 text-xl font-semibold">
+		<span class="size-2.5 rounded-full bg-bad" aria-hidden="true"></span>
+		Slipped
+	</h2>
+	<p class="mb-4 text-muted">A check failed. The reason stays here.</p>
 	{#if today.slipped.length === 0}
-		<p class="tile p-5 text-muted">Nothing slipped. When a check fails or scope is deferred, the reason lands here.</p>
+		<p class="tile p-5 text-muted">Nothing slipped.</p>
 	{:else}
 		<ul class="grid gap-3">
 			{#each today.slipped as card (card.workId)}
@@ -132,7 +133,7 @@
 							<li class="flex flex-wrap gap-x-2 text-[0.95rem]">
 								<span class="font-semibold text-bad">Failed{failure.build ? ` on ${failure.build}` : ''}:</span>
 								<span class="min-w-0 flex-1 wrap-break-word">{failure.body || 'No detail given.'}</span>
-								<span class="text-muted">{failure.actor} · <Time value={failure.at} relative /></span>
+								<span class="text-muted">{failure.actor} · <Time value={failure.at} /></span>
 							</li>
 						{/each}
 						{#each card.deferred as item, i (item.proposal + i)}

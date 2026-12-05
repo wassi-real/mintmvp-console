@@ -12,16 +12,13 @@
 </script>
 
 <svelte:head>
-	<title>Activity · {data.project.name}</title>
+	<title>History · {data.project.name}</title>
 </svelte:head>
 
-<PageHeader
-	title="Activity"
-	description="Everything that has changed in this project. {formatNumber(data.total)} events in total."
-/>
+<PageHeader title="History" description="Who changed what. {formatNumber(data.total)} events." />
 
 {#if data.entries.length === 0}
-	<EmptyState title="No activity yet" message="Creating, editing and deleting things is recorded here." />
+	<EmptyState title="No history yet" message="Changes from you and your agents show up here." />
 {:else}
 	<ol class="list">
 		{#each data.entries as entry (entry.id)}

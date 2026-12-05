@@ -20,8 +20,33 @@
 	);
 </script>
 
-<div class={field.wide || field.type === 'textarea' ? 'sm:col-span-2' : ''}>
-	{#if field.type === 'checkbox'}
+<div class={field.wide || field.type === 'textarea' || field.type === 'checks' ? 'sm:col-span-2' : ''}>
+	{#if field.type === 'checks'}
+		<fieldset class="grid gap-2">
+			<legend class="label">
+				{field.label}
+				{#if !field.required}<span class="font-normal text-muted">(optional)</span>{/if}
+			</legend>
+			{#if (field.options ?? []).length === 0}
+				<p class="text-sm text-muted">Nothing to choose yet.</p>
+			{:else}
+				<div class="grid max-h-48 gap-2 overflow-auto rounded-block border border-line p-3">
+					{#each field.options ?? [] as option (option.value)}
+						<label class="choice">
+							<input
+								type="checkbox"
+								name={field.name}
+								value={option.value}
+								class="checkbox"
+								checked={Array.isArray(value) && value.includes(option.value)}
+							/>
+							{option.label}
+						</label>
+					{/each}
+				</div>
+			{/if}
+		</fieldset>
+	{:else if field.type === 'checkbox'}
 		<label class="choice" for={id}>
 			<input
 				{id}

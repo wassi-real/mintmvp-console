@@ -59,7 +59,6 @@ export function taskFields(lookups: Lookups = {}): readonly Field[] {
 		{ name: 'assignee_user_id', label: 'Assigned to', type: 'select', nullable: true, options: lookups.members ?? [] },
 		{ name: 'due_date', label: 'Due date', type: 'date' },
 		{ name: 'parent_task_id', label: 'Part of (parent task)', type: 'select', nullable: true, options: lookups.tasks ?? [] },
-		{ name: 'spec_id', label: 'Related spec', type: 'select', nullable: true, options: lookups.specs ?? [] },
 		{ name: 'labels', label: 'Labels', type: 'tags', hint: 'Separate labels with commas.', placeholder: 'design, urgent' },
 		{ name: 'branch_name', label: 'Code branch', type: 'text', nullable: true, max: 200, placeholder: 'feature/…' }
 	];
@@ -67,10 +66,18 @@ export function taskFields(lookups: Lookups = {}): readonly Field[] {
 
 export const specFields: readonly Field[] = [
 	{ name: 'title', label: 'Title', type: 'text', required: true, max: 200 },
-	{ name: 'status', label: 'Status', type: 'select', required: true, options: SPEC_STATUSES, initial: 'draft' },
-	{ name: 'summary', label: 'Summary', type: 'textarea', nullable: true, rows: 3 },
+	{
+		name: 'status',
+		label: 'Status',
+		type: 'select',
+		required: true,
+		options: SPEC_STATUSES,
+		initial: 'draft',
+		hint: 'Leave this as draft until a person agrees the outcome is clear. Milestones come after that.'
+	},
+	{ name: 'summary', label: 'Summary', type: 'textarea', nullable: true, rows: 3, hint: 'Resolve the reports into one outcome. Say what is in, and what is out.' },
 	{ name: 'goal', label: 'Goal', type: 'textarea', nullable: true, rows: 3, hint: 'What should be true when this is finished?' },
-	{ name: 'acceptance_criteria', label: 'How we know it is done', type: 'textarea', nullable: true, rows: 4 },
+	{ name: 'acceptance_criteria', label: 'How we know it is done', type: 'textarea', nullable: true, rows: 4, hint: 'A milestone is not done just because its tasks are done. These are the checks.' },
 	{ name: 'edge_cases', label: 'Unusual situations to handle', type: 'textarea', nullable: true, rows: 3 },
 	{ name: 'regression_risks', label: 'Things that could break', type: 'textarea', nullable: true, rows: 3 }
 ];
@@ -110,14 +117,44 @@ export const environmentFields: readonly Field[] = [
 
 export function milestoneFields(lookups: Lookups = {}): readonly Field[] {
 	return [
-		{ name: 'title', label: 'Milestone', type: 'text', required: true, max: 200, wide: true },
-		{ name: 'phase', label: 'Stage', type: 'select', required: true, options: MILESTONE_PHASES, initial: 'planning' },
+		{
+			name: 'title',
+			label: 'Milestone',
+			type: 'text',
+			required: true,
+			max: 200,
+			wide: true,
+			placeholder: 'Invite link works',
+			hint: 'Name an achieved state, not an activity. “Invite link works” is a milestone. “Work on invites” is not.'
+		},
+		{
+			name: 'phase',
+			label: 'Stage',
+			type: 'select',
+			required: true,
+			options: MILESTONE_PHASES,
+			initial: 'planning',
+			hint: 'How far this outcome has got. A task phase is separate: it groups the work.'
+		},
 		{ name: 'priority', label: 'Priority', type: 'select', required: true, options: MILESTONE_PRIORITIES, initial: 'p3_normal' },
-		{ name: 'due_date', label: 'Due date', type: 'date' },
+		{ name: 'start_date', label: 'Starts', type: 'date' },
+		{ name: 'due_date', label: 'Due', type: 'date' },
 		{ name: 'owner_user_id', label: 'Owner', type: 'select', nullable: true, options: lookups.members ?? [] },
 		{ name: 'estimate', label: 'Estimate', type: 'text', max: 100, placeholder: '2 weeks' },
-		{ name: 'spec_id', label: 'Related spec', type: 'select', nullable: true, options: lookups.specs ?? [] },
-		{ name: 'description', label: 'Description', type: 'textarea', rows: 3 },
+		{
+			name: 'spec_id',
+			label: 'Spec this outcome satisfies',
+			type: 'select',
+			nullable: true,
+			options: lookups.specs ?? []
+		},
+		{
+			name: 'description',
+			label: 'Description',
+			type: 'textarea',
+			rows: 3,
+			hint: 'Dates are when it happens. The order of milestones is the logical order. If this outcome serves more than one spec, name the others here.'
+		},
 		{ name: 'deliverables', label: 'What will be delivered', type: 'textarea', rows: 3 },
 		{ name: 'risks_blockers', label: 'Risks and blockers', type: 'textarea', rows: 2 },
 		{ name: 'entry_gate', label: 'Needed before starting', type: 'textarea', rows: 2 },
@@ -179,7 +216,7 @@ export function reportFields(folders: readonly Option[] = []): readonly Field[] 
 			required: true,
 			max: 400000,
 			rows: 16,
-			hint: 'You can use Markdown: # headings, **bold**, lists and tables.'
+			hint: 'Write the raw ask. A meeting note, a complaint, or a half-formed idea is enough. Do not turn it into a plan here. Markdown is fine.'
 		}
 	];
 }

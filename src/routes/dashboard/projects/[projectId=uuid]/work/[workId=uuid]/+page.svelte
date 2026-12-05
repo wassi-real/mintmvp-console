@@ -8,6 +8,7 @@
 	import Time from '#lib/components/Time.svelte';
 	import { decisionStatus, workEvent, workState } from '#lib/constants.ts';
 	import type { Field } from '#lib/fields.ts';
+	import { WORK_NOTICES } from '#lib/work-notices.ts';
 	import { PLAN_FIELDS } from '#lib/work-rules.ts';
 	import type { PageProps } from './$types';
 
@@ -25,6 +26,9 @@
 	const ids = $derived({ id: item.id });
 
 	let editing = $state(false);
+	let approving = $state(false);
+	let accepting = $state(false);
+	let handing = $state(false);
 	let checking = $state(false);
 	let proposing = $state(false);
 	let releasing = $state(false);
@@ -84,10 +88,13 @@
 		<span class="chip text-muted">Plan version {item.plan_version}</span>
 		{#if item.base_version}<span class="chip text-muted">Base {item.base_version}</span>{/if}
 	</div>
-	<h1 class="mt-4 text-3xl wrap-break-word sm:text-4xl">{item.title}</h1>
+	<h1 class="mt-3 text-2xl font-semibold tracking-tight wrap-break-word">{item.title}</h1>
 	<p class="mt-2 text-muted">
-		{#if item.created_by}Created by {item.created_by} ·{/if}
-		Updated <Time value={item.updated_at} relative />
+		{#if item.created_by}{item.created_by} · {/if}
+		<Time value={item.created_at} />
+		{#if item.due_at} · Due <Time value={item.due_at} />{/if}
+		{#if item.priority} · {item.priority} priority{/if}
+		{#if item.phase} · Phase {item.phase}{/if}
 	</p>
 </header>
 
@@ -114,20 +121,10 @@
 		<div class="flex flex-wrap gap-2 md:justify-end">
 			{#if item.state === 'idea'}
 				<button type="button" class="btn" onclick={() => (editing = true)}>Edit plan</button>
-				<Form action="?/approve">
-					{#snippet children({ pending: busy })}
-						<input type="hidden" name="id" value={item.id} />
-						<button type="submit" class="btn btn-primary" disabled={busy}>Approve plan</button>
-					{/snippet}
-				</Form>
+				<button type="button" class="btn btn-primary" onclick={() => (approving = true)}>Approve plan</button>
 			{:else if item.state === 'qa_passed'}
 				<button type="button" class="btn" onclick={() => (checking = true)}>It failed</button>
-				<Form action="?/accept">
-					{#snippet children({ pending: busy })}
-						<input type="hidden" name="id" value={item.id} />
-						<button type="submit" class="btn btn-primary" disabled={busy}>Accept</button>
-					{/snippet}
-				</Form>
+				<button type="button" class="btn btn-primary" onclick={() => (accepting = true)}>Accept</button>
 			{:else if item.state === 'accepted'}
 				<button type="button" class="btn" onclick={() => (checking = true)}>It failed</button>
 				<button type="button" class="btn btn-primary" onclick={() => (releasing = true)}>Mark released</button>
@@ -137,13 +134,7 @@
 				<button type="button" class="btn" onclick={() => (editing = true)}>Change plan</button>
 				<button type="button" class="btn" onclick={() => (checking = true)}>Record check</button>
 				{#if claimed}
-					<Form action="?/handoff">
-						{#snippet children({ pending: busy })}
-							<input type="hidden" name="id" value={item.id} />
-							<input type="hidden" name="note" value="Claim released from Mint." />
-							<button type="submit" class="btn" disabled={busy}>Release claim</button>
-						{/snippet}
-					</Form>
+					<button type="button" class="btn" onclick={() => (handing = true)}>Release claim</button>
 				{/if}
 			{/if}
 		</div>
@@ -157,11 +148,12 @@
 			{#each pending as decision (decision.id)}
 				<li class="tile p-5">
 					<p class="text-[0.85rem] font-semibold text-muted">
-						{decision.proposed_by || 'Someone'} · <Time value={decision.created_at} relative />
+						{decision.proposed_by || 'Someone'} · <Time value={decision.created_at} />
 					</p>
 					<p class="mt-1 font-semibold whitespace-pre-line wrap-break-word">{decision.proposal}</p>
 					{#if decision.reason}<p class="mt-1 text-muted whitespace-pre-line wrap-break-word">{decision.reason}</p>{/if}
 					{#if data.canEdit}
+						<p class="mt-3 text-[0.92rem] text-muted">{WORK_NOTICES.decide}</p>
 						<Form action="?/decide" class="mt-4 flex flex-wrap gap-2">
 							{#snippet children({ pending: busy })}
 								<input type="hidden" name="decision" value={decision.id} />
@@ -211,7 +203,7 @@
 									<Badge option={workEvent(event.kind)} />
 									<span class="text-[0.9rem] text-muted">
 										{event.actor || 'Someone'}{event.via === 'api' ? ' (agent)' : ''} ·
-										<Time value={event.created_at} relative />
+										<Time value={event.created_at} />
 										{#if event.build}· {event.build}{/if}
 									</span>
 								</span>
@@ -311,12 +303,9 @@
 	size="lg"
 >
 	{#snippet extra()}
-		{#if item.state !== 'idea'}
-			<p class="notice notice-warn mt-6">
-				This plan is already approved. Saving makes plan version {item.plan_version + 1}, releases any claim, and
-				waits for you to approve it again.
-			</p>
-		{/if}
+		<p class="notice mt-6 {item.state === 'idea' ? '' : 'notice-warn'}">
+			{item.state === 'idea' ? WORK_NOTICES.editIdea : WORK_NOTICES.editApproved}
+		</p>
 	{/snippet}
 </RecordDialog>
 
@@ -326,7 +315,7 @@
 	action="?/check"
 	fields={CHECK_FIELDS}
 	values={ids}
-	intro="A failure sends the work back to the queue with your reason as the next action. A pass waits for you to accept it."
+	intro={WORK_NOTICES.check}
 	submitLabel="Save check"
 />
 <ActionDialog
@@ -335,7 +324,7 @@
 	action="?/scope"
 	fields={SCOPE_FIELDS}
 	values={ids}
-	intro="Approving it later makes it a separate piece of work, so this one can still finish on its plan."
+	intro={WORK_NOTICES.scope}
 	submitLabel="Propose"
 />
 <ActionDialog
@@ -344,6 +333,7 @@
 	action="?/release"
 	fields={RELEASE_FIELDS}
 	values={ids}
+	intro={WORK_NOTICES.release}
 	submitLabel="Mark released"
 />
 <ActionDialog
@@ -352,14 +342,52 @@
 	action="?/reopen"
 	fields={REOPEN_FIELDS}
 	values={ids}
-	intro="This opens new work that follows this one, waiting for your approval. The history stays linked."
+	intro={WORK_NOTICES.reopen}
 	submitLabel="Open follow-up"
 />
-<ActionDialog bind:open={noting} title="Add a note" action="?/note" fields={NOTE_FIELDS} values={ids} submitLabel="Add note" />
+<ActionDialog
+	bind:open={noting}
+	title="Add a note"
+	action="?/note"
+	fields={NOTE_FIELDS}
+	values={ids}
+	intro={WORK_NOTICES.note}
+	submitLabel="Add note"
+/>
+<ConfirmDialog
+	bind:open={approving}
+	title="Approve this plan?"
+	message={WORK_NOTICES.approve}
+	action="?/approve"
+	values={ids}
+	confirmLabel="Approve plan"
+	danger={false}
+	note=""
+/>
+<ConfirmDialog
+	bind:open={accepting}
+	title="Accept this work?"
+	message={WORK_NOTICES.accept}
+	action="?/accept"
+	values={ids}
+	confirmLabel="Accept"
+	danger={false}
+	note=""
+/>
+<ConfirmDialog
+	bind:open={handing}
+	title="Release this claim?"
+	message={WORK_NOTICES.handoff}
+	action="?/handoff"
+	values={{ id: item.id, note: 'Claim released from Mint.' }}
+	confirmLabel="Release claim"
+	danger={false}
+	note=""
+/>
 <ConfirmDialog
 	bind:open={dropping}
 	title="Drop this work?"
-	message="Agents stop seeing it and it leaves your lists. The history stays."
+	message={WORK_NOTICES.drop}
 	action="?/drop"
 	values={ids}
 	confirmLabel="Drop"

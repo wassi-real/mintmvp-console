@@ -18,7 +18,7 @@
 
 	let creating = $state(false);
 	let revealed = $state('');
-	let copied = $state<'key' | 'prompt' | ''>('');
+	let copied = $state<'key' | 'prompt' | 'skill' | ''>('');
 	let revoking = $state<{ id: string; name: string } | null>(null);
 	let revokeOpen = $state(false);
 
@@ -37,11 +37,14 @@
 	);
 	const writesLeft = $derived(Math.max(data.limits.apiWritesPerMonth - data.usage.writes, 0));
 
-	async function copy(what: 'key' | 'prompt') {
+	async function copy(what: 'key' | 'prompt' | 'skill') {
+		const text = what === 'key' ? revealed : what === 'prompt' ? prompt : data.skill;
 		try {
-			await navigator.clipboard.writeText(what === 'key' ? revealed : prompt);
+			await navigator.clipboard.writeText(text);
 			copied = what;
-			toasts.show(what === 'key' ? 'Key copied.' : 'Prompt copied. Paste it into your agent.');
+			toasts.show(
+				what === 'key' ? 'Key copied.' : what === 'prompt' ? 'Prompt copied. Paste it into your agent.' : 'Skill copied.'
+			);
 		} catch {
 			toasts.show('Could not copy. Select the text and copy it by hand.', 'bad');
 		}
@@ -54,30 +57,12 @@
 
 <PageHeader
 	title="Connect agent"
-	description="Give Claude Code, Cursor, Codex or any agent a key. It reads the approved plans, claims work, and posts its checks here."
+	description="A key lets one agent work on this project only."
 >
 	<button type="button" class="btn btn-primary" onclick={() => (creating = true)}>
 		<Plus size={20} /> New key
 	</button>
 </PageHeader>
-
-<ol class="mb-10 grid gap-4 md:grid-cols-3">
-	<li class="tile p-5">
-		<p class="eyebrow">Step 1</p>
-		<p class="mt-1 font-semibold">Create a key</p>
-		<p class="mt-1 text-muted">One per agent or machine, so you can revoke one without stopping the rest.</p>
-	</li>
-	<li class="tile p-5">
-		<p class="eyebrow">Step 2</p>
-		<p class="mt-1 font-semibold">Paste the prompt</p>
-		<p class="mt-1 text-muted">Copy it below into your agent's rules or first message. The key is filled in for you.</p>
-	</li>
-	<li class="tile p-5">
-		<p class="eyebrow">Step 3</p>
-		<p class="mt-1 font-semibold">Approve its plans</p>
-		<p class="mt-1 text-muted">You decide on the Today page. The agent does everything else.</p>
-	</li>
-</ol>
 
 {#if revealed}
 	<section class="notice notice-ok mb-8">
@@ -103,32 +88,29 @@
 	</div>
 	<pre class="panel-body mono max-h-96 overflow-auto text-[0.85rem] leading-relaxed whitespace-pre-wrap">{prompt}</pre>
 	<p class="px-6 pb-5 text-[0.9rem] text-muted">
-		Every endpoint, field and error is in the <a class="link" href="/docs">API docs</a>.
+		Paste this into the agent. Details are in the <a class="link" href="/docs">API docs</a>.
 	</p>
 </section>
 
-<section class="mb-10 grid gap-4 sm:grid-cols-3">
-	<div class="tile p-5">
-		<p class="eyebrow">Per key</p>
-		<p class="mt-1 text-2xl font-bold tabular-nums">{data.limits.apiPerMinute}</p>
-		<p class="text-muted">requests a minute</p>
+<details class="panel mb-8">
+	<summary class="panel-header cursor-pointer">
+		<h2 class="panel-title">Project skill</h2>
+	</summary>
+	<div class="flex justify-end px-6 pt-4">
+		<button type="button" class="btn btn-sm" onclick={() => copy('skill')}>
+			{#if copied === 'skill'}<Check size={16} /> Copied{:else}<Copy size={16} /> Copy skill{/if}
+		</button>
 	</div>
-	<div class="tile p-5">
-		<p class="eyebrow">Writes this month</p>
-		<p class="mt-1 text-2xl font-bold tabular-nums">
-			{data.usage.writes.toLocaleString('en-US')}
-			<span class="text-base font-normal text-muted">of {formatLimit(data.limits.apiWritesPerMonth)}</span>
-		</p>
-		<p class="text-muted">{writesLeft.toLocaleString('en-US')} left. Reads are not capped.</p>
-	</div>
-	<div class="tile p-5">
-		<p class="eyebrow">Plan</p>
-		<p class="mt-1 text-2xl font-bold">{data.limits.name}</p>
-		<p class="text-muted">
-			Limits follow the workspace owner's plan. <a class="link" href="/dashboard/billing">See plans</a>
-		</p>
-	</div>
-</section>
+	<pre class="panel-body mono max-h-96 overflow-auto text-[0.85rem] leading-relaxed whitespace-pre-wrap">{data.skill}</pre>
+	<p class="px-6 pb-5 text-[0.9rem] text-muted">
+		This project only. The agent should request <span class="mono">GET /api/v1/skill</span> each session.
+	</p>
+</details>
+
+<p class="mb-8 text-muted">
+	{data.limits.apiPerMinute} requests a minute · {data.usage.writes.toLocaleString('en-US')} of {formatLimit(data.limits.apiWritesPerMonth)} writes this month · {writesLeft.toLocaleString('en-US')} left · {data.limits.name} plan.
+	<a class="link" href="/dashboard/billing">Plans</a>
+</p>
 
 <h2 class="mb-4 text-xl">Keys</h2>
 {#if data.keys.length === 0}

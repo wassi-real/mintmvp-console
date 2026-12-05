@@ -149,7 +149,7 @@
 		</form>
 	</div>
 
-	<h1 class="mt-10 animate-rise text-4xl">
+	<h1 class="mt-8 text-2xl font-semibold tracking-tight">
 		{data.profileDone ? 'Choose a workspace' : 'Let’s set up your account'}
 	</h1>
 	<p class="mt-3 animate-rise text-lg text-muted">

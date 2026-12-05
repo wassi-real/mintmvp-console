@@ -1,9 +1,9 @@
 // Public description of the project API. The server enforces this same list.
 // Safe to import from pages: it has no secrets and no database access.
 
-import { PRIORITIES, PROJECT_STATUSES, TASK_STATUSES } from './constants.ts';
+import { MILESTONE_PHASES, MILESTONE_PRIORITIES, PRIORITIES, PROJECT_STATUSES, SPEC_STATUSES, TASK_STATUSES } from './constants.ts';
 
-export type FieldKind = 'string' | 'text' | 'date' | 'enum' | 'uuid' | 'number' | 'boolean' | 'tags' | 'url';
+export type FieldKind = 'string' | 'text' | 'date' | 'enum' | 'uuid' | 'uuids' | 'number' | 'boolean' | 'tags' | 'url';
 
 export interface ApiField {
 	name: string;
@@ -51,9 +51,58 @@ export const API_RESOURCES: readonly ApiResource[] = [
 		example: { description: 'Updated from the API.' }
 	},
 	{
+		slug: 'specs',
+		title: 'Specs',
+		summary: 'What must be accomplished. A spec resolves one or more reports into one testable outcome. Send report_ids. Leave status draft until a person approves it.',
+		methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+		filters: ['status'],
+		monthly: { free: 30, premium: 0 },
+		fields: [
+			{ name: 'title', kind: 'string', required: true, max: 200 },
+			{ name: 'status', kind: 'enum', options: values(SPEC_STATUSES) },
+			{ name: 'summary', kind: 'text', nullable: true, max: 8000 },
+			{ name: 'goal', kind: 'text', nullable: true, max: 8000 },
+			{ name: 'acceptance_criteria', kind: 'text', nullable: true, max: 8000 },
+			{ name: 'edge_cases', kind: 'text', nullable: true, max: 8000 },
+			{ name: 'regression_risks', kind: 'text', nullable: true, max: 8000 },
+			{ name: 'report_ids', kind: 'uuids' }
+		],
+		example: {
+			title: 'Fix the broken invite link',
+			status: 'draft',
+			summary: 'Invited people land on a blank page.',
+			goal: 'An invite opens the workspace the person was invited to.'
+		}
+	},
+	{
+		slug: 'milestones',
+		title: 'Milestones',
+		summary: 'An achieved state, in logical order. The title is an outcome, not an activity. Dates are what the roadmap draws. Link the spec with spec_id.',
+		methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+		filters: ['phase', 'priority'],
+		monthly: { free: 30, premium: 0 },
+		fields: [
+			{ name: 'title', kind: 'string', required: true, max: 200 },
+			{ name: 'description', kind: 'text', max: 8000 },
+			{ name: 'phase', kind: 'enum', options: values(MILESTONE_PHASES) },
+			{ name: 'priority', kind: 'enum', options: values(MILESTONE_PRIORITIES) },
+			{ name: 'start_date', kind: 'date', nullable: true },
+			{ name: 'due_date', kind: 'date', nullable: true },
+			{ name: 'spec_id', kind: 'uuid', nullable: true },
+			{ name: 'deliverables', kind: 'text', max: 8000 }
+		],
+		example: {
+			title: 'Invite link works',
+			phase: 'planning',
+			priority: 'p2_high',
+			start_date: '2026-12-04',
+			due_date: '2026-12-08'
+		}
+	},
+	{
 		slug: 'tasks',
 		title: 'Tasks',
-		summary: 'Work items on the project, including status, assignee and labels.',
+		summary: 'The old checklist. Do not use this for a plan. A task an agent claims is POST /api/v1/work.',
 		methods: ['GET', 'POST', 'PATCH', 'DELETE'],
 		filters: ['status', 'priority'],
 		monthly: { free: 30, premium: 0 },
@@ -74,7 +123,7 @@ export const API_RESOURCES: readonly ApiResource[] = [
 	{
 		slug: 'reports',
 		title: 'Reports',
-		summary: 'Markdown reports. List responses omit content. Fetch one report to read it.',
+		summary: 'The raw ask: a meeting, a complaint, or an idea, before anyone turns it into a spec. List responses omit content. Fetch one report to read it.',
 		methods: ['GET', 'POST', 'PATCH', 'DELETE'],
 		filters: ['folder_id'],
 		monthly: { free: 5, premium: 40 },

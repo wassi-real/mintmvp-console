@@ -32,7 +32,7 @@
 
 <PageHeader
 	title="Monitoring"
-	description="Checks whether your sites answer. Press “Check now” to probe every enabled address."
+	description="Is the site up? Check now looks at every address you turned on."
 >
 	{#if data.canEdit && data.targets.some((target) => target.enabled)}
 		<Form action="?/check">

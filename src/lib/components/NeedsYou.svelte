@@ -5,6 +5,7 @@
 	import GitPullRequestArrow from '@lucide/svelte/icons/git-pull-request-arrow';
 	import Form from '#lib/components/Form.svelte';
 	import Time from '#lib/components/Time.svelte';
+	import { WORK_NOTICES } from '#lib/work-notices.ts';
 
 	interface Card {
 		kind: 'approve' | 'decide' | 'accept' | 'stale';
@@ -50,6 +51,9 @@
 				</p>
 				<a href={workPath(card)} class="mt-1 block text-lg leading-snug font-semibold wrap-break-word">{card.title}</a>
 				<p class="mt-1 text-muted wrap-break-word whitespace-pre-line">{card.detail}</p>
+				{#if canEdit}
+					<p class="mt-2 text-[0.9rem] text-muted">{WORK_NOTICES[card.kind]}</p>
+				{/if}
 			</div>
 			{#if canEdit}
 				<div class="flex flex-wrap items-center gap-2">

@@ -10,6 +10,7 @@ import {
 import { planOf, type Plan } from '#lib/plans.ts';
 import { planFor } from './billing.ts';
 import { untyped } from './crud.ts';
+import { syncSpecReports } from './links.ts';
 import { getServiceClient } from './supabase.ts';
 import { isUuid } from './validate.ts';
 import { cleanName, type Actor, type WorkScope } from './work.ts';
@@ -32,6 +33,8 @@ const CORS = {
 };
 
 const BINDINGS: Record<string, { table: string; order: string; listSelect?: string }> = {
+	specs: { table: 'specs', order: 'created_at' },
+	milestones: { table: 'milestones', order: 'due_date' },
 	tasks: { table: 'tasks', order: 'created_at' },
 	reports: {
 		table: 'reports',
@@ -158,6 +161,18 @@ async function meter(
 
 function from(table: string) {
 	return untyped({ supabase: getServiceClient() }).from(table);
+}
+
+function takeReportIds(value: Record<string, unknown>): string[] | null {
+	if (!('report_ids' in value)) return null;
+	const raw = value.report_ids;
+	delete value.report_ids;
+	return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : [];
+}
+
+async function rememberReports(projectId: string, specId: string, reportIds: string[] | null): Promise<void> {
+	if (!reportIds) return;
+	await syncSpecReports(untyped({ supabase: getServiceClient() }), projectId, specId, reportIds);
 }
 
 function tokenFrom(request: Request): string {
@@ -297,6 +312,14 @@ function parseField(field: ApiField, raw: unknown): { value: unknown } | { error
 		return { value: number };
 	}
 
+	if (field.kind === 'uuids') {
+		const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : null;
+		if (!list || list.some((item) => typeof item !== 'string' || !isUuid(item.trim()))) {
+			return { error: `${field.name} must be a list of UUIDs.` };
+		}
+		return { value: [...new Set(list.map((item) => item.trim()))] };
+	}
+
 	if (field.kind === 'tags') {
 		const list = Array.isArray(raw)
 			? raw
@@ -421,6 +444,7 @@ export async function handleIndex(event: RequestEvent): Promise<Response> {
 			writes_remaining: Math.max(ctx.plan.apiWritesPerMonth - writes, 0)
 		},
 		start: {
+			skill: '/api/v1/skill',
 			board: '/api/v1/board',
 			work: '/api/v1/work'
 		},
@@ -499,6 +523,7 @@ export async function handleCollection(event: RequestEvent): Promise<Response> {
 	if ('error' in body) return fail(400, body.error);
 	const picked = pickFields(body.value, resource.fields, 'create');
 	if ('error' in picked) return fail(400, picked.error);
+	const reportIds = slug === 'specs' ? takeReportIds(picked.value) : null;
 	const limited = await assertMonthly(ctx, resource);
 	if (limited) return fail(402, limited);
 
@@ -506,13 +531,25 @@ export async function handleCollection(event: RequestEvent): Promise<Response> {
 	if (slug === 'tasks') extra.created_by = ctx.ownerId;
 	if (slug === 'reports') extra.created_by = ctx.actor;
 
-	const { data, error } = await from(binding.table)
-		.insert({ ...picked.value, ...extra })
-		.select('*')
-		.single();
+	let payload: Record<string, unknown> = { ...picked.value, ...extra };
+	let data: unknown = null;
+	let error: { code?: string; message: string } | null = null;
+	for (let attempt = 0; attempt < 6; attempt += 1) {
+		const saved = await from(binding.table).insert(payload).select('*').single();
+		data = saved.data;
+		error = saved.error;
+		if (!error) break;
+		const missing = /could not find the '([^']+)' column/i.exec(error.message);
+		if (!missing || !(missing[1] in payload) || missing[1] === 'project_id') break;
+		const next = { ...payload };
+		delete next[missing[1]];
+		payload = next;
+	}
 	if (error || !data) return fail(400, error ? dbMessage(error) : 'Could not create that record.');
+	const createdId = String((data as { id: string }).id);
+	if (slug === 'specs') await rememberReports(ctx.project.id, createdId, reportIds);
 	await recordActivity(ctx, `API created a ${resource.title.toLowerCase().replace(/s$/, '')}`, {
-		id: String((data as { id: string }).id)
+		id: createdId
 	});
 	return reply({ data }, 201);
 }
@@ -542,6 +579,12 @@ export async function handleItem(event: RequestEvent): Promise<Response> {
 			.maybeSingle();
 		if (error) return fail(500, 'Could not load that record.');
 		if (!data) return fail(404, 'That record is not in this project.');
+		if (slug === 'specs') {
+			const links = await from('spec_reports').select('report_id').eq('spec_id', id);
+			if (!links.error) {
+				return reply({ data: { ...data, report_ids: (links.data ?? []).map((link) => link.report_id) } });
+			}
+		}
 		if (slug === 'monitoring-targets') {
 			const { data: checks } = await from('monitoring_check_runs')
 				.select('id, checked_at, ok, http_status, duration_ms, error_message')
@@ -570,6 +613,14 @@ export async function handleItem(event: RequestEvent): Promise<Response> {
 	if ('error' in body) return fail(400, body.error);
 	const picked = pickFields(body.value, resource.fields, 'update');
 	if ('error' in picked) return fail(400, picked.error);
+	const reportIds = slug === 'specs' ? takeReportIds(picked.value) : null;
+	if (slug === 'specs' && reportIds && Object.keys(picked.value).length === 0) {
+		const existing = await from(binding.table).select('*').eq('id', id).eq('project_id', ctx.project.id).maybeSingle();
+		if (existing.error) return fail(400, dbMessage(existing.error));
+		if (!existing.data) return fail(404, 'That record is not in this project.');
+		await rememberReports(ctx.project.id, id, reportIds);
+		return reply({ data: { ...existing.data, report_ids: reportIds } });
+	}
 	const { data, error } = await from(binding.table)
 		.update(picked.value)
 		.eq('id', id)
@@ -578,8 +629,9 @@ export async function handleItem(event: RequestEvent): Promise<Response> {
 		.maybeSingle();
 	if (error) return fail(400, dbMessage(error));
 	if (!data) return fail(404, 'That record is not in this project.');
+	if (slug === 'specs') await rememberReports(ctx.project.id, id, reportIds);
 	await recordActivity(ctx, `API updated a ${resource.title.toLowerCase().replace(/s$/, '')}`, { id });
-	return reply({ data });
+	return reply({ data: reportIds ? { ...data, report_ids: reportIds } : data });
 }
 
 async function taskInProject(ctx: ApiContext, taskId: string) {

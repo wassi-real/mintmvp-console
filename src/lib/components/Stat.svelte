@@ -22,7 +22,7 @@
 
 {#snippet body()}
 	<p class="eyebrow">{label}</p>
-	<p class="mt-3 text-4xl font-bold tracking-tight tabular-nums {colours[tone]}">{value}</p>
+	<p class="mt-2 text-2xl font-semibold tracking-tight tabular-nums {colours[tone]}">{value}</p>
 	{#if detail}
 		<p class="mt-2 text-[0.95rem] text-muted">{detail}</p>
 	{/if}

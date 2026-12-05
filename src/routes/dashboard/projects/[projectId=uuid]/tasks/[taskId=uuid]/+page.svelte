@@ -43,7 +43,7 @@
 				Part of <a href="{base}/{data.parent.id}" class="link text-fg">{data.parent.title}</a>
 			</p>
 		{/if}
-		<h1 class="text-3xl wrap-break-word sm:text-4xl">{task.title}</h1>
+		<h1 class="text-2xl font-semibold tracking-tight wrap-break-word">{task.title}</h1>
 		<div class="mt-4 flex flex-wrap items-center gap-2.5">
 			<Badge option={taskStatus(task.status)} />
 			<Badge option={{ ...priority(task.priority), label: `${priority(task.priority).label} priority` }} />

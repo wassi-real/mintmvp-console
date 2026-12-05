@@ -1,8 +1,10 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { ORB_MIGRATION, orbChoice } from '#lib/orbs.ts';
 import { projectFields } from '#lib/sections.ts';
 import { projectContext } from '#lib/server/context.ts';
 import { dbMessage, VIEW_ONLY } from '#lib/server/crud.ts';
 import { displayName } from '#lib/server/context.ts';
+import { saveOrb } from '#lib/server/orbs.ts';
 import { text, validate } from '#lib/server/validate.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -18,7 +20,8 @@ export const actions: Actions = {
 		const context = await projectContext(event);
 		if (!context.canEdit) return fail(403, { message: VIEW_ONLY });
 
-		const result = validate(projectFields, await event.request.formData());
+		const form = await event.request.formData();
+		const result = validate(projectFields, form);
 		if (!result.ok) return fail(400, result);
 
 		const { error } = await context.supabase
@@ -27,12 +30,24 @@ export const actions: Actions = {
 			.eq('id', context.project.id);
 		if (error) return fail(400, { message: dbMessage(error, 'project') });
 
+		const orb = await saveOrb(
+			context.supabase,
+			context.project.id,
+			orbChoice(form.get('orb_style'), form.get('orb_color'))
+		);
+		if (orb.error) return fail(400, { message: orb.error });
+
 		await context.supabase.from('activity_log').insert({
 			project_id: context.project.id,
 			action: `Project settings saved: ${String(result.values.name)}`,
 			actor: displayName(context.profile),
 			metadata: { actor_id: context.profile.id }
 		});
+		if (!orb.ready) {
+			return {
+				message: `Details saved. Apply ${ORB_MIGRATION} in the Supabase SQL editor to keep the project mark.`
+			};
+		}
 		return { message: 'Project settings saved.' };
 	},
 

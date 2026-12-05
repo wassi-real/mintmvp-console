@@ -5,7 +5,9 @@ import { logActivity } from '#lib/server/activity.ts';
 import { planFor } from '#lib/server/billing.ts';
 import { displayName, projectContext } from '#lib/server/context.ts';
 import { untyped, VIEW_ONLY } from '#lib/server/crud.ts';
+import { buildProjectSkill } from '#lib/server/project-skill.ts';
 import { getServiceClient } from '#lib/server/supabase.ts';
+import { appScope } from '#lib/server/work-actions.ts';
 import { isUuid, text } from '#lib/server/validate.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -36,13 +38,19 @@ export const load: PageServerLoad = async (event) => {
 			.maybeSingle()
 	]);
 	const { premium } = owner.data ? await planFor(service, owner.data.user_id) : { premium: false };
+	const skill = await buildProjectSkill({
+		scope: appScope(context).scope,
+		project: context.project,
+		origin: event.url.origin
+	});
 
 	return {
 		keys: keys.data ?? [],
 		limits: planOf(premium),
 		usage: { writes: Number(usage.data?.writes ?? 0), reads: Number(usage.data?.reads ?? 0) },
 		apiBase: `${event.url.origin}/api/v1`,
-		docsUrl: `${event.url.origin}/docs`
+		docsUrl: `${event.url.origin}/docs`,
+		skill
 	};
 };
 

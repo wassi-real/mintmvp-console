@@ -57,7 +57,10 @@
 	<title>Reports · {data.project.name}</title>
 </svelte:head>
 
-<PageHeader title="Reports" description="Written updates, findings and documents for this project.">
+<PageHeader
+	title="Reports"
+	description="What do we want? Write the raw ask here: a meeting, a complaint, an idea. Do not organize it yet. Specs come next."
+>
 	{#if data.canEdit}
 		<button type="button" class="btn" onclick={() => (managing = true)}><Folder size={19} /> Folders</button>
 		<button type="button" class="btn btn-primary" onclick={() => (creating = true)}>
@@ -67,7 +70,7 @@
 </PageHeader>
 
 {#if data.reports.length === 0}
-	<EmptyState title="No reports yet" message="Write the first report, or let your tools send reports here with an API key.">
+	<EmptyState title="No reports yet" message="Capture what someone wants before anyone tries to define it. A messy note is enough.">
 		{#if data.canEdit}
 			<button type="button" class="btn btn-primary btn-lg" onclick={() => (creating = true)}>
 				<Plus size={20} /> Write a report
@@ -121,10 +124,11 @@
 									<span class="block truncate text-[0.88rem] text-muted">
 										{report.created_by || 'Unknown author'}
 										{#if folder === 'all' && report.folder_id}· {folderNames.get(report.folder_id) ?? ''}{/if}
+										· <Time value={report.created_at} />
 									</span>
 								</span>
 								<span class="hidden shrink-0 text-[0.88rem] text-muted sm:block">
-									<Time value={report.updated_at} relative />
+									Updated <Time value={report.updated_at} />
 								</span>
 							</a>
 						{/each}

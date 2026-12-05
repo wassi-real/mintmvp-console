@@ -106,6 +106,18 @@ export function validate(fields: readonly Field[], form: FormData): Validation {
 				values[field.name] = raw === 'on' || raw === 'true';
 				break;
 			}
+			case 'checks': {
+				const picked = [
+					...new Set(
+						form
+							.getAll(field.name)
+							.map((item) => String(item).trim())
+							.filter(Boolean)
+					)
+				];
+				values[field.name] = picked;
+				break;
+			}
 			case 'tags': {
 				const tags = [
 					...new Set(

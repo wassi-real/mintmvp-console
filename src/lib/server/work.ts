@@ -39,6 +39,11 @@ export interface WorkItem {
 	created_by: string;
 	created_at: string;
 	updated_at: string;
+	priority?: string | null;
+	due_at?: string | null;
+	milestone_id?: string | null;
+	spec_id?: string | null;
+	phase?: string | null;
 }
 
 export interface WorkEvent {
@@ -618,7 +623,15 @@ async function monthlyRoom(scope: WorkScope): Promise<string | null> {
 export async function createWork(
 	scope: WorkScope,
 	actor: Actor,
-	input: PlanInput & { approve?: boolean; follows_id?: unknown }
+	input: PlanInput & {
+		approve?: boolean;
+		follows_id?: unknown;
+		priority?: unknown;
+		due_at?: unknown;
+		milestone_id?: unknown;
+		spec_id?: unknown;
+		phase?: unknown;
+	}
 ): Promise<Outcome<WorkItem>> {
 	const plan = readPlan(input, true);
 	if (!plan.ok) return plan;
@@ -636,21 +649,48 @@ export async function createWork(
 	if (full) return no(402, full);
 
 	const now = stamp();
-	const { data, error } = await scope.db
-		.from('work_items')
-		.insert({
-			project_id: scope.project.id,
-			...plan.value,
-			follows_id: follows,
-			state: approve ? 'approved' : 'idea',
-			approved_by: approve ? actor.name : null,
-			approved_at: approve ? now : null,
-			available_since: approve ? now : null,
-			next_action: defaultNext(approve ? 'approved' : 'idea'),
-			created_by: actor.name
-		})
-		.select('*')
-		.single();
+	const extra: Record<string, unknown> = {};
+	const priority = typeof input.priority === 'string' ? input.priority : '';
+	if (priority === 'low' || priority === 'medium' || priority === 'high') extra.priority = priority;
+	if (typeof input.phase === 'string' && input.phase.trim()) extra.phase = input.phase.trim().slice(0, 80);
+	if (typeof input.due_at === 'string' && input.due_at.trim()) {
+		const due = input.due_at.trim();
+		extra.due_at = /^\d{4}-\d{2}-\d{2}$/.test(due) ? `${due}T12:00:00.000Z` : due;
+	}
+	for (const key of ['milestone_id', 'spec_id'] as const) {
+		const id = input[key];
+		if (typeof id !== 'string' || !isUuid(id)) continue;
+		const table = key === 'milestone_id' ? 'milestones' : 'specs';
+		const found = await scope.db.from(table).select('id').eq('id', id).eq('project_id', scope.project.id).maybeSingle();
+		if (!found.data) return no(400, key === 'milestone_id' ? 'That milestone is not in this project.' : 'That spec is not in this project.');
+		extra[key] = id;
+	}
+
+	let payload: Record<string, unknown> = {
+		project_id: scope.project.id,
+		...plan.value,
+		...extra,
+		follows_id: follows,
+		state: approve ? 'approved' : 'idea',
+		approved_by: approve ? actor.name : null,
+		approved_at: approve ? now : null,
+		available_since: approve ? now : null,
+		next_action: defaultNext(approve ? 'approved' : 'idea'),
+		created_by: actor.name
+	};
+	let data: unknown = null;
+	let error: { code?: string; message: string } | null = null;
+	for (let attempt = 0; attempt < 5; attempt += 1) {
+		const saved = await scope.db.from('work_items').insert(payload).select('*').single();
+		data = saved.data;
+		error = saved.error;
+		if (!error) break;
+		const missing = /could not find the '([^']+)' column/i.exec(error.message);
+		if (!missing || !(missing[1] in payload)) break;
+		const next = { ...payload };
+		delete next[missing[1]];
+		payload = next;
+	}
 	if (error || !data) return no(400, error ? dbMessage(error) : 'Could not create the work.');
 	const item = data as WorkItem;
 

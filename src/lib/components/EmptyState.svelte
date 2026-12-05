@@ -11,13 +11,13 @@
 	let { title, message, children }: Props = $props();
 </script>
 
-<div class="rounded-block-lg border-2 border-dashed border-line bg-surface px-6 py-14 text-center">
-	<p class="text-xl font-bold tracking-tight">{title}</p>
+<div class="rounded-block border border-line bg-surface px-6 py-10 text-center">
+	<p class="text-base font-semibold">{title}</p>
 	{#if message}
-		<p class="mx-auto mt-2 max-w-prose text-muted">{message}</p>
+		<p class="mx-auto mt-1 max-w-prose text-sm text-muted">{message}</p>
 	{/if}
 	{#if children}
-		<div class="mt-7 flex flex-wrap justify-center gap-3">
+		<div class="mt-5 flex flex-wrap justify-center gap-2">
 			{@render children()}
 		</div>
 	{/if}

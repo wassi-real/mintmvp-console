@@ -394,19 +394,19 @@
 		align-items: center;
 		width: min(72rem, calc(100% - 2.5rem));
 		margin: 0 auto;
-		padding: 6.5rem 0 3rem;
+		padding: 4.5rem 0 2rem;
 	}
 	.hero-copy h1 {
-		margin-top: 1.1rem;
-		font-size: clamp(3.4rem, 7.2vw, 6.1rem);
-		line-height: 0.98;
+		margin-top: 0.75rem;
+		font-size: clamp(2.1rem, 4vw, 3rem);
+		line-height: 1.1;
 		animation: rise 0.5s var(--ease) both;
 	}
 	.lead {
 		margin-top: 1.35rem;
 		max-width: 34rem;
 		color: var(--fg-muted);
-		font-size: 1.25rem;
+		font-size: 1.05rem;
 	}
 	.hero-copy .lead {
 		animation: rise 0.5s var(--ease) 80ms both;

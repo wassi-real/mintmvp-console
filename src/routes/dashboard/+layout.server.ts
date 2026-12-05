@@ -1,4 +1,6 @@
+import { defaultOrb } from '#lib/orbs.ts';
 import { displayName, workspaceContext } from '#lib/server/context.ts';
+import { readOrbs } from '#lib/server/orbs.ts';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async (event) => {
@@ -34,6 +36,12 @@ export const load: LayoutServerLoad = async (event) => {
 		active: organization.id === organizationId
 	}));
 
+	const listed = projects.data ?? [];
+	const marks = await readOrbs(
+		supabase,
+		listed.map((project) => project.id)
+	);
+
 	return {
 		me: {
 			id: profile.id,
@@ -50,7 +58,10 @@ export const load: LayoutServerLoad = async (event) => {
 			active: true
 		},
 		workspaces,
-		projects: projects.data ?? [],
+		projects: listed.map((project) => ({
+			...project,
+			orb: marks.orbs.get(project.id) ?? defaultOrb
+		})),
 		unread: unread.count ?? 0,
 		canEdit: context.canEdit,
 		isOwner: context.isOwner

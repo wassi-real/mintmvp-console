@@ -1,5 +1,6 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { WORK_STATES } from '#lib/constants.ts';
+import { buildProjectSkill } from './project-skill.ts';
 import { authenticate, fail, pageOf, readJson, reply, type ApiContext } from './public-api.ts';
 import {
 	addNote,
@@ -75,6 +76,19 @@ function boardPayload(event: RequestEvent, ctx: ApiContext, value: Board) {
 			url: workUrl(event, ctx, card.workId)
 		}))
 	};
+}
+
+export async function handleSkill(event: RequestEvent): Promise<Response> {
+	const ctx = await authenticate(event);
+	if (ctx instanceof Response) return ctx;
+	if (event.request.method !== 'GET') return fail(405, 'Use GET on /api/v1/skill.');
+	const skill = await buildProjectSkill({
+		scope: ctx.work,
+		project: ctx.project,
+		origin: event.url.origin,
+		agent: ctx.actor
+	});
+	return reply({ skill });
 }
 
 export async function handleBoard(event: RequestEvent): Promise<Response> {

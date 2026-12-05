@@ -40,7 +40,8 @@ interface CrudOptions {
 	after?: (
 		row: Record<string, unknown>,
 		context: ProjectContext,
-		mode: 'create' | 'update'
+		mode: 'create' | 'update',
+		form: FormData
 	) => void | Promise<void>;
 }
 
@@ -86,7 +87,7 @@ export function crudActions(options: CrudOptions) {
 			await logActivity(context, `${label} created: ${String(data[titleField] ?? '')}`, {
 				[key]: data.id
 			});
-			await options.after?.(data, context, 'create');
+			await options.after?.(data, context, 'create', form);
 			return { message: `${label} created.`, id: data.id as string };
 		},
 
@@ -118,7 +119,7 @@ export function crudActions(options: CrudOptions) {
 			await logActivity(context, `${label} updated: ${String(data[titleField] ?? '')}`, {
 				[key]: id
 			});
-			await options.after?.(data, context, 'update');
+			await options.after?.(data, context, 'update', form);
 			return { message: `${label} saved.`, id };
 		},
 

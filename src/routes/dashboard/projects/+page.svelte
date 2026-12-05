@@ -1,6 +1,9 @@
 <script lang="ts">
 	import Plus from '@lucide/svelte/icons/plus';
 	import Badge from '#lib/components/Badge.svelte';
+	import OrbPicker from '#lib/components/OrbPicker.svelte';
+	import ProjectOrb from '#lib/components/ProjectOrb.svelte';
+	import { ORB_MIGRATION } from '#lib/orbs.ts';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import RecordDialog from '#lib/components/RecordDialog.svelte';
@@ -13,6 +16,15 @@
 
 	let creating = $state(false);
 	let filter = $state('current');
+	let orbStyle = $state('glow');
+	let orbColor = $state('blue');
+
+	$effect(() => {
+		if (!creating) {
+			orbStyle = 'glow';
+			orbColor = 'blue';
+		}
+	});
 
 	$effect(() => {
 		if (data.openNew && data.canEdit) creating = true;
@@ -44,7 +56,7 @@
 {#if data.list.length === 0}
 	<EmptyState
 		title="No projects yet"
-		message="A project holds the tasks, milestones, reports and delivery details for one piece of work."
+		message="A project is one product. You approve plans. Agents do the work."
 	>
 		{#if data.canEdit}
 			<button type="button" class="btn btn-primary btn-lg" onclick={() => (creating = true)}>
@@ -83,7 +95,10 @@
 					{@const total = project.openTasks + project.doneTasks}
 					<a href="/dashboard/projects/{project.id}" class="tile flex flex-col p-6">
 						<div class="flex items-start justify-between gap-3">
-							<h2 class="text-xl">{project.name}</h2>
+							<span class="flex min-w-0 items-center gap-3">
+								<ProjectOrb style={project.orb.style} color={project.orb.color} size={42} />
+								<h2 class="truncate text-xl">{project.name}</h2>
+							</span>
 							<Badge option={projectStatus(project.status)} />
 						</div>
 						<p class="mt-2 line-clamp-2 flex-1 text-muted">
@@ -118,5 +133,16 @@
 {/if}
 
 {#if data.canEdit}
-	<RecordDialog bind:open={creating} noun="project" fields={projectFields} size="lg" />
+	<RecordDialog bind:open={creating} noun="project" fields={projectFields} size="lg">
+		{#snippet extra()}
+			<div class="mt-6">
+				{#if !data.orbReady}
+					<p class="notice notice-warn mb-4">
+						Apply <code class="mono">{ORB_MIGRATION}</code> in the Supabase SQL editor before the mark can be saved.
+					</p>
+				{/if}
+				<OrbPicker bind:style={orbStyle} bind:color={orbColor} />
+			</div>
+		{/snippet}
+	</RecordDialog>
 {/if}

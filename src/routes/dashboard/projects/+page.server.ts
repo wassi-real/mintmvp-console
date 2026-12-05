@@ -1,7 +1,9 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { defaultOrb, orbChoice } from '#lib/orbs.ts';
 import { projectFields } from '#lib/sections.ts';
 import { displayName, workspaceContext } from '#lib/server/context.ts';
 import { dbMessage, VIEW_ONLY } from '#lib/server/crud.ts';
+import { orbsReady, readOrbs, saveOrb } from '#lib/server/orbs.ts';
 import { validate } from '#lib/server/validate.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -27,12 +29,20 @@ export const load: PageServerLoad = async (event) => {
 		counts.set(task.project_id, entry);
 	}
 
+	const rows = projects ?? [];
+	const marks = await readOrbs(
+		supabase,
+		rows.map((project) => project.id)
+	);
+
 	return {
-		list: (projects ?? []).map((project) => ({
+		list: rows.map((project) => ({
 			...project,
 			openTasks: counts.get(project.id)?.open ?? 0,
-			doneTasks: counts.get(project.id)?.done ?? 0
+			doneTasks: counts.get(project.id)?.done ?? 0,
+			orb: marks.orbs.get(project.id) ?? defaultOrb
 		})),
+		orbReady: rows.length === 0 ? await orbsReady(supabase) : marks.ready,
 		openNew: event.url.searchParams.has('new')
 	};
 };
@@ -42,7 +52,8 @@ export const actions: Actions = {
 		const context = workspaceContext(event);
 		if (!context.canEdit) return fail(403, { message: VIEW_ONLY });
 
-		const result = validate(projectFields, await event.request.formData());
+		const form = await event.request.formData();
+		const result = validate(projectFields, form);
 		if (!result.ok) return fail(400, result);
 
 		const { data: project, error } = await context.supabase
@@ -54,6 +65,9 @@ export const actions: Actions = {
 			.select('id, name')
 			.single();
 		if (error) return fail(400, { message: dbMessage(error, 'project') });
+
+		const orb = await saveOrb(context.supabase, project.id, orbChoice(form.get('orb_style'), form.get('orb_color')));
+		if (orb.error) return fail(400, { message: orb.error });
 
 		// Every project starts with a health record for monitoring.
 		const setup = await Promise.all([
