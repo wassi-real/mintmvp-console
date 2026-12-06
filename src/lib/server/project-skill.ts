@@ -2,6 +2,67 @@ import { workState } from '#lib/constants.ts';
 import { CLAIM_HOURS, STALE_HOURS, defaultNext } from '#lib/work-rules.ts';
 import { board, type WorkScope } from './work.ts';
 
+/**
+ * The skill anyone can read and save. No API key. It does not name a project or its open work.
+ * A project key adds that live picture on top of these same rules.
+ */
+export function installableSkill(origin: string): string {
+	const api = `${origin}/api/v1`;
+	return [
+		'# Mint skill',
+		'',
+		'Read this before you touch the product. No API key is required to read it or to install it.',
+		`Install: save ${api}/skill?install=1 as SKILL.md.`,
+		'',
+		'Calls that change a project need a project key. Send these headers on every one of those calls:',
+		'Authorization: Bearer mint_…',
+		'X-Agent-Name: a short name you keep for the whole session',
+		'Content-Type: application/json',
+		'A create response is JSON: { "data": { "id": "..." } }. Use data.id on the next call. Errors are { "error": "..." } with a status of 400, 403, 409, or 402.',
+		'',
+		'## Be strict',
+		'A change is a chain of different jobs. Do them in this order. Do not start coding, and do not skip a layer. A chat reply is not approval. If a call returns 403, stop and send the person the link in the error.',
+		'',
+		'1. Report. What do we want?',
+		`POST ${api}/reports`,
+		'{"title":"Shoppers need a cart","content":"People asked for a way to pick products and pay. The note is raw. It is not a plan."}',
+		'Save the id from the response. created_by becomes your X-Agent-Name.',
+		'',
+		'2. Specification. What must be accomplished?',
+		`POST ${api}/specs`,
+		'{"title":"A shopper can check out","summary":"One local shop. A person can add a product to a cart and place an order.","goal":"An order is stored with its items and a total.","acceptance_criteria":"Add two products. Add one to the cart. Check out. The order total matches the product price.","report_ids":["<report id>"]}',
+		'Leave status off, or send "draft". status "approved", "in_dev", or "completed" returns 403. A person approves the spec in Mint. Mint then stores their name in approved_by and the time in approved_at.',
+		`Wait. GET ${api}/specs/<spec id> until status is "approved". A milestone or a task posted against a draft spec returns 409. Do not edit the spec after it leaves draft. If the ask changes, POST another report.`,
+		'',
+		'3. Milestone. What must be achieved, and in what order?',
+		`POST ${api}/milestones`,
+		'{"title":"Checkout stores an order","spec_id":"<approved spec id>","priority":"p2_high","phase":"planning","start_date":"YYYY-MM-DD","due_date":"YYYY-MM-DD","description":"The achieved state is a stored order, not the activity of coding a cart."}',
+		'The title is an achieved state. Dates are when. The roadmap is drawn from these dates. Do not create a roadmap record.',
+		'',
+		'4. Task and phase. How exactly will we do it?',
+		`POST ${api}/work`,
+		'{"title":"Store an order from the cart","outcome":"Checkout writes an order and its lines into the local database.","plan":"1. List products. 2. Add to cart. 3. Post the order.","acceptance":"The stored total equals the sum of the line prices.","spec_id":"<spec id>","milestone_id":"<milestone id>","phase":"Checkout","priority":"high","due_at":"YYYY-MM-DD"}',
+		'Do not send "approve": true. That returns 403. Do not use POST /tasks. That old checklist is not the plan.',
+		`Wait. GET ${api}/work/<work id> until state is "approved". A person does that in Mint.`,
+		'',
+		'5. Build only the approved task.',
+		`POST ${api}/work/<work id>/claim`,
+		`POST ${api}/work/<work id>/notes with {"body":"what you just did"} returns 201.`,
+		`POST ${api}/work/<work id>/checks with {"result":"passed","build":"local","body":"what you checked"} returns 201.`,
+		'Then stop. A person accepts the result. You cannot accept, drop, or release it before that. Release is POST /work/<id>/release with {"version":"0.1.0"} only after state is "accepted".',
+		'',
+		'6. Roadmap. When will it happen?',
+		`GET ${api}/milestones. Change a date with PATCH on that milestone. There is no roadmap record to edit.`,
+		'',
+		'Every task names its spec_id and milestone_id. Every spec names the report_ids it came from. If you cannot trace a task back to a report, write the report first.',
+		'If building reveals a new ask, POST a new report. Do not quietly change the task. Extra scope is POST /work/<id>/scope with {"proposal":"...","reason":"..."}, then you wait.',
+		'',
+		'## What you must not do',
+		'Approving a spec, approving a task, accepting a result, deciding a scope change, and dropping work belong to a person. Those calls return 403 and a link. Send the person that link.',
+		`Docs: ${origin}/docs`
+	].join('\n');
+}
+
 export interface SkillProject {
 	name: string;
 	description: string | null;
@@ -91,8 +152,8 @@ export async function buildProjectSkill(input: {
 	lines.push(`2. Read the board: GET ${api}/board. "moving" is tasks you may pick up. Skip anything another agent has claimed.`);
 	lines.push('3. Claim before you start: POST /work/{id}/claim. A 409 means someone else holds it.');
 	lines.push('4. Build only the approved plan. To add scope, POST /work/{id}/scope with "proposal" and "reason", then continue without building it.');
-	lines.push('5. Post progress with POST /work/{id}/notes. If you stop, POST /work/{id}/handoff with "note" and "next_action". Your name is X-Agent-Name. The time is stored on the note.');
-	lines.push('6. When it is done, POST /work/{id}/checks with "result" ("passed" or "failed"), "build", and "body". Then check the result against the spec acceptance criteria. If the work revealed a new ask, POST /reports. Do not file the original ask as a closing note.');
+	lines.push('5. Post progress with POST /work/{id}/notes. That returns 201. If you stop, POST /work/{id}/handoff with "note" and "next_action". Your name is X-Agent-Name. The time is stored on the note.');
+	lines.push('6. When it is done, POST /work/{id}/checks with "result" ("passed" or "failed"), "build", and "body". That returns 201. Then check the result against the spec acceptance criteria. If the work revealed a new ask, POST /reports. Do not file the original ask as a closing note.');
 	lines.push('');
 	lines.push('## What you must not do');
 	lines.push('Approving a plan, deciding a scope change, accepting a result, and dropping work belong to a person. Those calls return 403 and a link to the item in Mint. The item stays open. Send the person that link.');

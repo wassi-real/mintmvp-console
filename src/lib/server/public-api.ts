@@ -202,6 +202,26 @@ function guardSpecWrite(
 	return null;
 }
 
+/** A milestone or a task that names a draft spec has to wait for a person. */
+export async function blockIfSpecDraft(
+	origin: string,
+	projectId: string,
+	specId: unknown,
+	where: string
+): Promise<Response | null> {
+	if (typeof specId !== 'string' || !isUuid(specId)) return null;
+	const { data, error } = await from('specs').select('status').eq('id', specId).eq('project_id', projectId).maybeSingle();
+	if (error) return fail(400, dbMessage(error));
+	if (!data) return fail(400, 'That spec is not in this project.');
+	if (data.status === 'draft') {
+		return fail(
+			409,
+			`This spec is still a draft. A person approves it in Mint before you ${where}: ${origin}/dashboard/projects/${projectId}/specs`
+		);
+	}
+	return null;
+}
+
 function tokenFrom(request: Request): string {
 	const header = request.headers.get('authorization') ?? '';
 	if (header.toLowerCase().startsWith('bearer ')) return header.slice(7).trim();
@@ -553,6 +573,10 @@ export async function handleCollection(event: RequestEvent): Promise<Response> {
 	const reportIds = slug === 'specs' ? takeReportIds(picked.value) : null;
 	if (slug === 'specs') {
 		const blocked = guardSpecWrite(event, ctx.project.id, picked.value);
+		if (blocked) return blocked;
+	}
+	if (slug === 'milestones' && picked.value.spec_id) {
+		const blocked = await blockIfSpecDraft(event.url.origin, ctx.project.id, picked.value.spec_id, 'add a milestone');
 		if (blocked) return blocked;
 	}
 	const limited = await assertMonthly(ctx, resource);

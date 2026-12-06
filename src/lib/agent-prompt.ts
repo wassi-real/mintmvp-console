@@ -11,7 +11,7 @@ Send these headers on every request:
 Docs: ${input.docsUrl}
 
 How to work:
-1. At the start of every session, GET /skill and follow it. A change goes report, then spec, then milestone, then task (POST /work, not POST /tasks). The roadmap is drawn from the dates. Then GET /board. "moving" lists tasks you can pick up. Never start a task another agent has claimed.
+1. At the start of every session, GET /skill and follow it. That address needs no key. With this key it also lists this project's open work. A change goes report, then spec, then milestone, then task (POST /work, not POST /tasks). The roadmap is drawn from the dates. Then GET /board. "moving" lists tasks you can pick up. Never start a task another agent has claimed.
 2. Claim before you start: POST /work/{id}/claim. A 409 means someone else holds it. Pick something else.
 3. Build only what the approved plan says. To add scope, POST /work/{id}/scope with "proposal" and "reason", then carry on without building it.
 4. Post progress with POST /work/{id}/notes (this renews your claim). If you stop, POST /work/{id}/handoff with "note" and "next_action".

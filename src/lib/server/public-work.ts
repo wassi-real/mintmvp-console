@@ -1,7 +1,7 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { WORK_STATES } from '#lib/constants.ts';
-import { buildProjectSkill } from './project-skill.ts';
-import { authenticate, fail, pageOf, readJson, reply, type ApiContext } from './public-api.ts';
+import { buildProjectSkill, installableSkill } from './project-skill.ts';
+import { authenticate, blockIfSpecDraft, fail, pageOf, readJson, reply, type ApiContext } from './public-api.ts';
 import {
 	addNote,
 	board,
@@ -78,10 +78,33 @@ function boardPayload(event: RequestEvent, ctx: ApiContext, value: Board) {
 	};
 }
 
+function presentedKey(request: Request): string {
+	const header = request.headers.get('authorization') ?? '';
+	if (header.toLowerCase().startsWith('bearer ')) return header.slice(7).trim();
+	return (request.headers.get('x-api-key') ?? '').trim();
+}
+
 export async function handleSkill(event: RequestEvent): Promise<Response> {
+	if (event.request.method !== 'GET') return fail(405, 'Use GET on /api/v1/skill.');
+	const install = event.url.searchParams.has('install');
+	if (!presentedKey(event.request)) {
+		const skill = installableSkill(event.url.origin);
+		if (install) {
+			return new Response(skill, {
+				headers: {
+					'content-type': 'text/markdown; charset=utf-8',
+					'access-control-allow-origin': '*',
+					'cache-control': 'no-store'
+				}
+			});
+		}
+		return reply({
+			skill,
+			install: `${event.url.origin}/api/v1/skill?install=1`
+		});
+	}
 	const ctx = await authenticate(event);
 	if (ctx instanceof Response) return ctx;
-	if (event.request.method !== 'GET') return fail(405, 'Use GET on /api/v1/skill.');
 	const skill = await buildProjectSkill({
 		scope: ctx.work,
 		project: ctx.project,
@@ -125,6 +148,10 @@ export async function handleWorkList(event: RequestEvent): Promise<Response> {
 	if ('error' in body) return fail(400, body.error);
 	if (body.value.approve === true) {
 		return fail(403, 'Only a person approves a plan. Create the work without approve, then ask them to approve it in Mint.');
+	}
+	if (body.value.spec_id) {
+		const blocked = await blockIfSpecDraft(event.url.origin, ctx.project.id, body.value.spec_id, 'write a task');
+		if (blocked) return blocked;
 	}
 	const created = await createWork(ctx.work, ctx.agent, body.value);
 	return send(created, (item) => withUrl(event, ctx, item), 201);
