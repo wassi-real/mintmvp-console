@@ -53,7 +53,7 @@ export const API_RESOURCES: readonly ApiResource[] = [
 	{
 		slug: 'specs',
 		title: 'Specs',
-		summary: 'What must be accomplished. A spec resolves one or more reports into one testable outcome. Send report_ids. Leave status draft until a person approves it.',
+		summary: 'What must be accomplished. A spec resolves one or more reports into one testable outcome. Send report_ids. Leave status draft. An agent key that sets status to approved, in_dev, or completed receives 403. A person approves it in Mint.',
 		methods: ['GET', 'POST', 'PATCH', 'DELETE'],
 		filters: ['status'],
 		monthly: { free: 30, premium: 0 },

@@ -18,6 +18,10 @@
 	const textValue = $derived(
 		Array.isArray(value) ? value.join(', ') : value === null || value === undefined ? '' : String(value)
 	);
+	let chosen = $state('');
+	$effect(() => {
+		chosen = textValue;
+	});
 </script>
 
 <div class={field.wide || field.type === 'textarea' || field.type === 'checks' ? 'sm:col-span-2' : ''}>
@@ -84,14 +88,15 @@
 				name={field.name}
 				class="select"
 				required={field.required}
+				bind:value={chosen}
 				aria-invalid={error ? 'true' : undefined}
 				aria-describedby={describedBy}
 			>
 				{#if !field.required && !field.options?.some((option) => option.value === '')}
-					<option value="" selected={textValue === ''}>None</option>
+					<option value="">None</option>
 				{/if}
 				{#each field.options ?? [] as option (option.value)}
-					<option value={option.value} selected={option.value === textValue}>{option.label}</option>
+					<option value={option.value}>{option.label}</option>
 				{/each}
 			</select>
 		{:else}

@@ -175,6 +175,33 @@ async function rememberReports(projectId: string, specId: string, reportIds: str
 	await syncSpecReports(untyped({ supabase: getServiceClient() }), projectId, specId, reportIds);
 }
 
+function specsUrl(event: RequestEvent, projectId: string): string {
+	return `${event.url.origin}/dashboard/projects/${projectId}/specs`;
+}
+
+/** An agent may write a draft. Approving it, or editing it afterwards, belongs to a person. */
+function guardSpecWrite(
+	event: RequestEvent,
+	projectId: string,
+	next: Record<string, unknown>,
+	currentStatus?: string | null
+): Response | null {
+	if (currentStatus && currentStatus !== 'draft') {
+		return fail(
+			403,
+			`This spec is ${currentStatus}. Only a person can change it. Ask them in Mint: ${specsUrl(event, projectId)}`
+		);
+	}
+	const status = next.status;
+	if (typeof status === 'string' && status !== 'draft') {
+		return fail(
+			403,
+			`Only a person can set a spec to ${status}. Ask them to approve it in Mint: ${specsUrl(event, projectId)}`
+		);
+	}
+	return null;
+}
+
 function tokenFrom(request: Request): string {
 	const header = request.headers.get('authorization') ?? '';
 	if (header.toLowerCase().startsWith('bearer ')) return header.slice(7).trim();
@@ -524,6 +551,10 @@ export async function handleCollection(event: RequestEvent): Promise<Response> {
 	const picked = pickFields(body.value, resource.fields, 'create');
 	if ('error' in picked) return fail(400, picked.error);
 	const reportIds = slug === 'specs' ? takeReportIds(picked.value) : null;
+	if (slug === 'specs') {
+		const blocked = guardSpecWrite(event, ctx.project.id, picked.value);
+		if (blocked) return blocked;
+	}
 	const limited = await assertMonthly(ctx, resource);
 	if (limited) return fail(402, limited);
 
@@ -597,6 +628,17 @@ export async function handleItem(event: RequestEvent): Promise<Response> {
 	}
 
 	if (method === 'DELETE') {
+		if (slug === 'specs') {
+			const current = await from('specs').select('status').eq('id', id).eq('project_id', ctx.project.id).maybeSingle();
+			if (current.error) return fail(400, dbMessage(current.error));
+			if (!current.data) return fail(404, 'That record is not in this project.');
+			if (current.data.status && current.data.status !== 'draft') {
+				return fail(
+					403,
+					`This spec is ${current.data.status}. Only a person can remove it. Ask them in Mint: ${specsUrl(event, ctx.project.id)}`
+				);
+			}
+		}
 		const { data, error } = await from(binding.table)
 			.delete()
 			.eq('id', id)
@@ -614,6 +656,13 @@ export async function handleItem(event: RequestEvent): Promise<Response> {
 	const picked = pickFields(body.value, resource.fields, 'update');
 	if ('error' in picked) return fail(400, picked.error);
 	const reportIds = slug === 'specs' ? takeReportIds(picked.value) : null;
+	if (slug === 'specs') {
+		const current = await from('specs').select('status').eq('id', id).eq('project_id', ctx.project.id).maybeSingle();
+		if (current.error) return fail(400, dbMessage(current.error));
+		if (!current.data) return fail(404, 'That record is not in this project.');
+		const blocked = guardSpecWrite(event, ctx.project.id, picked.value, String(current.data.status ?? 'draft'));
+		if (blocked) return blocked;
+	}
 	if (slug === 'specs' && reportIds && Object.keys(picked.value).length === 0) {
 		const existing = await from(binding.table).select('*').eq('id', id).eq('project_id', ctx.project.id).maybeSingle();
 		if (existing.error) return fail(400, dbMessage(existing.error));

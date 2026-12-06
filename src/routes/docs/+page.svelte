@@ -230,8 +230,9 @@
 				<p>
 					<code>GET /api/v1/skill</code> returns a markdown skill for this project only. It tells the agent to
 					capture a report, resolve it into a spec, break that into milestone outcomes, then write tasks. The
-					roadmap is drawn from the dates. It also lists the open tasks. The key cannot see another project, so
-					the skill cannot include one.
+					roadmap is drawn from the dates. An agent key cannot approve a spec: that call returns 403, and a
+					person approves it in Mint. It also lists the open tasks. The key cannot see another project, so the
+					skill cannot include one.
 				</p>
 				<p>
 					Connect agent also shows the same skill, ready to copy into Claude Code or Cursor project rules. The

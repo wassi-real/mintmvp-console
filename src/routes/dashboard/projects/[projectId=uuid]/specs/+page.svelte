@@ -2,6 +2,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Badge from '#lib/components/Badge.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
+	import Form from '#lib/components/Form.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import RecordDialog from '#lib/components/RecordDialog.svelte';
 	import Time from '#lib/components/Time.svelte';
@@ -46,19 +47,40 @@
 {:else}
 	<div class="list">
 		{#each data.specs as spec (spec.id)}
-			<button type="button" class="list-row w-full text-left" onclick={() => { editing = spec; editOpen = true; }}>
-				<span class="min-w-0 flex-1">
+			<div class="list-row">
+				<button
+					type="button"
+					class="min-w-0 flex-1 text-left"
+					onclick={() => {
+						editing = spec;
+						editOpen = true;
+					}}
+				>
 					<span class="block font-semibold wrap-break-word">{spec.title}</span>
 					<span class="block text-sm text-muted">
 						{spec.summary || spec.goal || 'No summary yet.'}
 						{#if spec.source_reports.length}
 							· From {spec.source_reports.length} report{spec.source_reports.length === 1 ? '' : 's'}
 						{/if}
-						· <Time value={spec.created_at} />
+						{#if spec.approved_by}
+							· Approved by {spec.approved_by}
+							{#if spec.approved_at}· <Time value={spec.approved_at} />{/if}
+						{/if}
+						· Created <Time value={spec.created_at} />
 					</span>
-				</span>
+				</button>
 				<Badge option={specStatus(spec.status)} />
-			</button>
+				{#if data.canEdit && spec.status === 'draft'}
+					<Form action="?/approve">
+						{#snippet children({ pending })}
+							<input type="hidden" name="id" value={spec.id} />
+							<button type="submit" class="btn btn-primary btn-sm" disabled={pending}>
+								{pending ? 'Approving…' : 'Approve'}
+							</button>
+						{/snippet}
+					</Form>
+				{/if}
+			</div>
 		{/each}
 	</div>
 {/if}
