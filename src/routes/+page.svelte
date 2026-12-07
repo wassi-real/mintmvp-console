@@ -317,7 +317,13 @@
 
 	<footer class="shell">
 		<p>Console</p>
-		<a href={startHref}>{startLabel}</a>
+		<nav aria-label="Policies">
+			<a href="/trust">Trust</a>
+			<a href="/security">Security</a>
+			<a href="/privacy">Privacy</a>
+			<a href="/terms">Terms</a>
+			<a href={startHref}>{startLabel}</a>
+		</nav>
 	</footer>
 </div>
 
@@ -720,9 +726,17 @@
 
 	footer {
 		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
 		justify-content: space-between;
+		gap: 1rem;
 		padding: 4.5rem 0 2.5rem;
 		color: var(--fg-faint);
+	}
+	footer nav {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1rem;
 	}
 	footer a {
 		font-weight: 700;

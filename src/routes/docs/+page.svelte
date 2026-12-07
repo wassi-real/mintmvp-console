@@ -299,6 +299,10 @@
 						</tbody>
 					</table>
 				</div>
+				<p>
+					How keys are stored, who can read a project, and who to contact: <a href="/security">Security</a>,
+					<a href="/privacy">Privacy</a>, <a href="/terms">Terms</a>, <a href="/trust">Trust</a>.
+				</p>
 			</section>
 		</article>
 	</div>
