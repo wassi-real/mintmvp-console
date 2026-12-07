@@ -77,7 +77,7 @@
 
 <PageHeader
 	title="Tasks"
-	description="How the outcome gets done. Each task is one piece of a milestone, and can share a phase with tasks that run together. A person approves it before an agent builds it."
+	description="How the outcome gets done. Each task is one piece of a milestone, and can share a phase with tasks that run together. Approve it here, or tell the agent to approve it, before anyone builds it."
 >
 	{#if data.canEdit}
 		<button type="button" class="btn btn-primary" onclick={() => (creating = true)}>

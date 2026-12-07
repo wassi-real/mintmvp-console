@@ -175,34 +175,21 @@ async function rememberReports(projectId: string, specId: string, reportIds: str
 	await syncSpecReports(untyped({ supabase: getServiceClient() }), projectId, specId, reportIds);
 }
 
-function specsUrl(event: RequestEvent, projectId: string): string {
-	return `${event.url.origin}/dashboard/projects/${projectId}/specs`;
+/** Writes who set the spec status, when the approval columns exist. */
+async function stampSpecStatus(projectId: string, specId: string, status: unknown, name: string) {
+	if (status !== 'approved' && status !== 'completed' && status !== 'draft') return null;
+	const values =
+		status === 'draft'
+			? { approved_by: null, approved_at: null }
+			: { approved_by: name, approved_at: new Date().toISOString() };
+	const saved = await from('specs').update(values).eq('id', specId).eq('project_id', projectId).select('approved_by, approved_at').maybeSingle();
+	if (saved.error && !/could not find the .+ column/i.test(saved.error.message)) {
+		console.error('spec approval stamp failed:', saved.error.message);
+	}
+	return saved.data;
 }
 
-/** An agent may write a draft. Approving it, or editing it afterwards, belongs to a person. */
-function guardSpecWrite(
-	event: RequestEvent,
-	projectId: string,
-	next: Record<string, unknown>,
-	currentStatus?: string | null
-): Response | null {
-	if (currentStatus && currentStatus !== 'draft') {
-		return fail(
-			403,
-			`This spec is ${currentStatus}. Only a person can change it. Ask them in Mint: ${specsUrl(event, projectId)}`
-		);
-	}
-	const status = next.status;
-	if (typeof status === 'string' && status !== 'draft') {
-		return fail(
-			403,
-			`Only a person can set a spec to ${status}. Ask them to approve it in Mint: ${specsUrl(event, projectId)}`
-		);
-	}
-	return null;
-}
-
-/** A milestone or a task that names a draft spec has to wait for a person. */
+/** A milestone or a task that names a draft spec has to wait until that spec is approved. */
 export async function blockIfSpecDraft(
 	origin: string,
 	projectId: string,
@@ -216,7 +203,7 @@ export async function blockIfSpecDraft(
 	if (data.status === 'draft') {
 		return fail(
 			409,
-			`This spec is still a draft. A person approves it in Mint before you ${where}: ${origin}/dashboard/projects/${projectId}/specs`
+			`This spec is still a draft. When the person says it is approved, PATCH /api/v1/specs/${specId} with {"status":"approved"}, then ${where}.`
 		);
 	}
 	return null;
@@ -571,10 +558,6 @@ export async function handleCollection(event: RequestEvent): Promise<Response> {
 	const picked = pickFields(body.value, resource.fields, 'create');
 	if ('error' in picked) return fail(400, picked.error);
 	const reportIds = slug === 'specs' ? takeReportIds(picked.value) : null;
-	if (slug === 'specs') {
-		const blocked = guardSpecWrite(event, ctx.project.id, picked.value);
-		if (blocked) return blocked;
-	}
 	if (slug === 'milestones' && picked.value.spec_id) {
 		const blocked = await blockIfSpecDraft(event.url.origin, ctx.project.id, picked.value.spec_id, 'add a milestone');
 		if (blocked) return blocked;
@@ -602,7 +585,11 @@ export async function handleCollection(event: RequestEvent): Promise<Response> {
 	}
 	if (error || !data) return fail(400, error ? dbMessage(error) : 'Could not create that record.');
 	const createdId = String((data as { id: string }).id);
-	if (slug === 'specs') await rememberReports(ctx.project.id, createdId, reportIds);
+	if (slug === 'specs') {
+		await rememberReports(ctx.project.id, createdId, reportIds);
+		const stamp = await stampSpecStatus(ctx.project.id, createdId, (data as { status?: string }).status, ctx.actor);
+		if (stamp) data = { ...(data as object), ...stamp };
+	}
 	await recordActivity(ctx, `API created a ${resource.title.toLowerCase().replace(/s$/, '')}`, {
 		id: createdId
 	});
@@ -652,17 +639,6 @@ export async function handleItem(event: RequestEvent): Promise<Response> {
 	}
 
 	if (method === 'DELETE') {
-		if (slug === 'specs') {
-			const current = await from('specs').select('status').eq('id', id).eq('project_id', ctx.project.id).maybeSingle();
-			if (current.error) return fail(400, dbMessage(current.error));
-			if (!current.data) return fail(404, 'That record is not in this project.');
-			if (current.data.status && current.data.status !== 'draft') {
-				return fail(
-					403,
-					`This spec is ${current.data.status}. Only a person can remove it. Ask them in Mint: ${specsUrl(event, ctx.project.id)}`
-				);
-			}
-		}
 		const { data, error } = await from(binding.table)
 			.delete()
 			.eq('id', id)
@@ -680,13 +656,6 @@ export async function handleItem(event: RequestEvent): Promise<Response> {
 	const picked = pickFields(body.value, resource.fields, 'update');
 	if ('error' in picked) return fail(400, picked.error);
 	const reportIds = slug === 'specs' ? takeReportIds(picked.value) : null;
-	if (slug === 'specs') {
-		const current = await from('specs').select('status').eq('id', id).eq('project_id', ctx.project.id).maybeSingle();
-		if (current.error) return fail(400, dbMessage(current.error));
-		if (!current.data) return fail(404, 'That record is not in this project.');
-		const blocked = guardSpecWrite(event, ctx.project.id, picked.value, String(current.data.status ?? 'draft'));
-		if (blocked) return blocked;
-	}
 	if (slug === 'specs' && reportIds && Object.keys(picked.value).length === 0) {
 		const existing = await from(binding.table).select('*').eq('id', id).eq('project_id', ctx.project.id).maybeSingle();
 		if (existing.error) return fail(400, dbMessage(existing.error));
@@ -702,9 +671,14 @@ export async function handleItem(event: RequestEvent): Promise<Response> {
 		.maybeSingle();
 	if (error) return fail(400, dbMessage(error));
 	if (!data) return fail(404, 'That record is not in this project.');
-	if (slug === 'specs') await rememberReports(ctx.project.id, id, reportIds);
+	let row: Record<string, unknown> = data as Record<string, unknown>;
+	if (slug === 'specs') {
+		await rememberReports(ctx.project.id, id, reportIds);
+		const stamp = await stampSpecStatus(ctx.project.id, id, picked.value.status, ctx.actor);
+		if (stamp) row = { ...row, ...stamp };
+	}
 	await recordActivity(ctx, `API updated a ${resource.title.toLowerCase().replace(/s$/, '')}`, { id });
-	return reply({ data: reportIds ? { ...data, report_ids: reportIds } : data });
+	return reply({ data: reportIds ? { ...row, report_ids: reportIds } : row });
 }
 
 async function taskInProject(ctx: ApiContext, taskId: string) {

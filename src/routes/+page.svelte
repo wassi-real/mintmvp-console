@@ -64,7 +64,7 @@
 		},
 		{
 			q: 'What does the agent do, and what do I do?',
-			a: 'The agent proposes plans, claims work, posts notes and checks, proposes extra scope and records releases. You approve plans, decide scope changes and accept results. Those steps stay with a person.'
+			a: 'The agent proposes plans, claims work, posts notes and checks, proposes extra scope and records releases. You can approve, accept, and drop in the app, or tell the agent to mark those for you. Mint stores who did it and when.'
 		},
 		{
 			q: 'What do I get for $5?',

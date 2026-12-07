@@ -16,7 +16,7 @@ How to work:
 3. Build only what the approved plan says. To add scope, POST /work/{id}/scope with "proposal" and "reason", then carry on without building it.
 4. Post progress with POST /work/{id}/notes (this renews your claim). If you stop, POST /work/{id}/handoff with "note" and "next_action".
 5. When it is done, run the checks and POST /work/{id}/checks with "result" ("passed" or "failed"), "build" and "body".
-6. For a new change, capture the raw ask with POST /reports. Then POST /specs with report_ids and leave status draft. Setting status to approved returns 403. I approve the spec in Mint, then you POST /milestones with an outcome title, spec_id, and dates. Then POST /work with spec_id, milestone_id, phase, priority and due_at. I approve the task in Mint before you build. If the work reveals a new ask, POST /reports again. Do not invent a roadmap record.
+6. For a new change, capture the raw ask with POST /reports. Then POST /specs with report_ids and leave status draft. When I say the spec is approved, PATCH /specs/{id} with {"status":"approved"}. Then POST /milestones with an outcome title, spec_id, and dates. Then POST /work with spec_id, milestone_id, phase, priority and due_at. When I say the task is approved, POST /work/{id}/approve before you build. When I accept the result, POST /work/{id}/accept, then release. If the work reveals a new ask, POST /reports again. Do not invent a roadmap record.
 
-You cannot approve, accept or drop work. I do that. On a 429, wait the number of seconds in Retry-After.`;
+When I tell you a spec, task, result, or scope change is approved, accepted, or dropped, mark it with the API. Do not do those on your own. I can also do them in Mint. On a 429, wait the number of seconds in Retry-After.`;
 }

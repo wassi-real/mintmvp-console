@@ -73,7 +73,7 @@ export interface WorkDecision {
 	created_at: string;
 }
 
-/** Who is acting. People can approve, decide and accept. Agents cannot. */
+/** Who is acting. A person in Mint and an agent with a project key can both approve, decide, accept, and drop. */
 export interface Actor {
 	name: string;
 	userId: string | null;
@@ -636,7 +636,6 @@ export async function createWork(
 	const plan = readPlan(input, true);
 	if (!plan.ok) return plan;
 	const approve = input.approve === true;
-	if (approve && !actor.person) return no(403, 'Only a person can approve a plan. Create it, and they approve it in Mint.');
 
 	let follows: string | null = null;
 	if (input.follows_id !== undefined && input.follows_id !== null && input.follows_id !== '') {
@@ -715,9 +714,6 @@ export async function editPlan(scope: WorkScope, actor: Actor, id: string, input
 		if (saved.ok) await record(scope, actor, saved.value, 'edited', { body: 'Plan updated before approval.' });
 		return saved;
 	}
-	if (!actor.person) {
-		return no(409, 'This plan is already approved. Propose a scope change instead of editing it.');
-	}
 	if (!isClaimable(item.state)) {
 		return no(409, 'Work that passed its check can no longer be re-planned. Reopen it or start new work.');
 	}
@@ -740,7 +736,6 @@ export async function editPlan(scope: WorkScope, actor: Actor, id: string, input
 }
 
 export async function approveWork(scope: WorkScope, actor: Actor, id: string): Promise<Outcome<WorkItem>> {
-	if (!actor.person) return no(403, 'Only a person can approve a plan.');
 	const loaded = await loadWork(scope, id);
 	if (!loaded.ok) return loaded;
 	const item = loaded.value;
@@ -938,7 +933,6 @@ export async function decideScope(
 	decisionId: string,
 	input: { status?: unknown; note?: unknown }
 ): Promise<Outcome<WorkDecision>> {
-	if (!actor.person) return no(403, 'Only a person can decide a scope change.');
 	if (!isUuid(decisionId)) return no(404, 'That decision is not in this project.');
 	const status = input.status;
 	if (status !== 'approved' && status !== 'deferred' && status !== 'rejected') {
@@ -1011,7 +1005,6 @@ export async function decideScope(
 }
 
 export async function acceptWork(scope: WorkScope, actor: Actor, id: string): Promise<Outcome<WorkItem>> {
-	if (!actor.person) return no(403, 'Only a person can accept work.');
 	const loaded = await loadWork(scope, id);
 	if (!loaded.ok) return loaded;
 	const item = loaded.value;
@@ -1035,7 +1028,7 @@ export async function releaseWork(
 	const loaded = await loadWork(scope, id);
 	if (!loaded.ok) return loaded;
 	const item = loaded.value;
-	if (item.state !== 'accepted') return no(409, 'Only accepted work can be released. A person accepts it first.');
+	if (item.state !== 'accepted') return no(409, 'Only accepted work can be released. Accept it first.');
 	const version = field(input.version, 'version', 100, true);
 	if (!version.ok) return version;
 	const note = field(input.note, 'note', 8000);
@@ -1100,7 +1093,6 @@ export async function dropWork(
 	id: string,
 	input: { note?: unknown } = {}
 ): Promise<Outcome<WorkItem>> {
-	if (!actor.person) return no(403, 'Only a person can drop work.');
 	const loaded = await loadWork(scope, id);
 	if (!loaded.ok) return loaded;
 	const item = loaded.value;

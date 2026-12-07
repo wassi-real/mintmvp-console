@@ -108,9 +108,9 @@
 			{:else if ['approved', 'in_progress', 'check_failed'].includes(item.state)}
 				Nobody holds this. Any agent can claim it.
 			{:else if item.state === 'idea'}
-				Agents wait until you approve the plan.
+				Approve the plan here, or tell the agent to approve it.
 			{:else if item.state === 'qa_passed'}
-				The check passed on {item.qa_build}. Accept it if you are happy.
+				The check passed on {item.qa_build}. Accept it here, or tell the agent to accept it.
 			{:else if item.state === 'released'}
 				Released in {item.released_version} <Time value={item.released_at} relative />.
 			{/if}

@@ -3,10 +3,14 @@ import { WORK_STATES } from '#lib/constants.ts';
 import { buildProjectSkill, installableSkill } from './project-skill.ts';
 import { authenticate, blockIfSpecDraft, fail, pageOf, readJson, reply, type ApiContext } from './public-api.ts';
 import {
+	acceptWork,
 	addNote,
+	approveWork,
 	board,
 	claimWork,
 	createWork,
+	decideScope,
+	dropWork,
 	editPlan,
 	handOff,
 	listWork,
@@ -21,13 +25,6 @@ import {
 } from './work.ts';
 
 const STATE_IDS = WORK_STATES.map((state) => state.value) as string[];
-
-const PERSON_ONLY: Record<string, string> = {
-	approve: 'approves the plan',
-	accept: 'accepts the work',
-	drop: 'drops the work',
-	decide: 'decides scope changes'
-};
 
 function workUrl(event: RequestEvent, ctx: ApiContext, id: string): string {
 	return `${event.url.origin}/dashboard/projects/${ctx.project.id}/work/${id}`;
@@ -146,9 +143,6 @@ export async function handleWorkList(event: RequestEvent): Promise<Response> {
 	if (event.request.method !== 'POST') return fail(405, 'Use GET or POST on /api/v1/work.');
 	const body = await readJson(event.request);
 	if ('error' in body) return fail(400, body.error);
-	if (body.value.approve === true) {
-		return fail(403, 'Only a person approves a plan. Create the work without approve, then ask them to approve it in Mint.');
-	}
 	if (body.value.spec_id) {
 		const blocked = await blockIfSpecDraft(event.url.origin, ctx.project.id, body.value.spec_id, 'write a task');
 		if (blocked) return blocked;
@@ -187,13 +181,6 @@ export async function handleWorkAction(event: RequestEvent): Promise<Response> {
 	const id = event.params.id ?? '';
 	const action = event.params.action ?? '';
 
-	if (action in PERSON_ONLY) {
-		return fail(
-			403,
-			`Only a person ${PERSON_ONLY[action]}. Ask them to do it in Mint: ${workUrl(event, ctx, id)}`
-		);
-	}
-
 	const body = await readJson(event.request);
 	if ('error' in body) return fail(400, body.error);
 	const input = body.value;
@@ -210,6 +197,29 @@ export async function handleWorkAction(event: RequestEvent): Promise<Response> {
 			return send(await postCheck(ctx.work, ctx.agent, id, input), shape, 201);
 		case 'scope':
 			return send(await proposeScope(ctx.work, ctx.agent, id, input), (decision) => decision, 201);
+		case 'approve':
+			return send(await approveWork(ctx.work, ctx.agent, id), shape);
+		case 'accept':
+			return send(await acceptWork(ctx.work, ctx.agent, id), shape);
+		case 'drop':
+			return send(await dropWork(ctx.work, ctx.agent, id, input), shape);
+		case 'decide': {
+			let decisionId = typeof input.decision_id === 'string' ? input.decision_id : '';
+			if (!decisionId) {
+				const pending = await ctx.work.db
+					.from('work_decisions')
+					.select('id')
+					.eq('work_id', id)
+					.eq('project_id', ctx.project.id)
+					.eq('status', 'pending');
+				if (pending.error) return fail(400, pending.error.message);
+				const rows = pending.data ?? [];
+				if (rows.length === 0) return fail(404, 'This task has no scope change waiting.');
+				if (rows.length > 1) return fail(400, 'Send decision_id. This task has more than one scope change waiting.');
+				decisionId = rows[0].id;
+			}
+			return send(await decideScope(ctx.work, ctx.agent, decisionId, input), (decision) => decision);
+		}
 		case 'release':
 			return send(await releaseWork(ctx.work, ctx.agent, id, input), shape);
 		case 'reopen':
@@ -217,7 +227,7 @@ export async function handleWorkAction(event: RequestEvent): Promise<Response> {
 		default:
 			return fail(
 				404,
-				'Unknown action. Use claim, handoff, notes, checks, scope, release or reopen. A person approves, accepts, decides and drops.'
+				'Unknown action. Use claim, handoff, notes, checks, scope, approve, accept, decide, drop, release or reopen.'
 			);
 	}
 }

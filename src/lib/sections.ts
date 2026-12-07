@@ -73,7 +73,7 @@ export const specFields: readonly Field[] = [
 		required: true,
 		options: SPEC_STATUSES,
 		initial: 'draft',
-		hint: 'Leave this as draft until a person agrees the outcome is clear. Milestones come after that.'
+		hint: 'Leave this as draft until the outcome is clear. Approve it here, or tell the agent to set status to approved.'
 	},
 	{ name: 'summary', label: 'Summary', type: 'textarea', nullable: true, rows: 3, hint: 'Resolve the reports into one outcome. Say what is in, and what is out.' },
 	{ name: 'goal', label: 'Goal', type: 'textarea', nullable: true, rows: 3, hint: 'What should be true when this is finished?' },

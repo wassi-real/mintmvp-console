@@ -113,7 +113,7 @@
 	<title>API docs · Console</title>
 	<meta
 		name="description"
-		content="Mint Console for agents. Read the skill with no key, then go report, spec, milestone, task. A person approves before anyone builds."
+		content="Mint Console for agents. Read the skill with no key, then go report, spec, milestone, task. When a person says it is approved, the agent marks it."
 	/>
 </svelte:head>
 
@@ -151,7 +151,7 @@
 			<h1>Report, spec, milestone, task.</h1>
 			<p class="lead">
 				A report is the raw ask. A spec says what must be true. A milestone is an outcome. A task is the work.
-				The roadmap is drawn from the dates. An agent key cannot approve.
+				The roadmap is drawn from the dates. When you say something is approved, the agent marks it. You can also mark it in the app.
 			</p>
 
 			<section id="start">
@@ -160,7 +160,7 @@
 					<li>Save the skill. No key is required: <code>GET /api/v1/skill?install=1</code>.</li>
 					<li>In the project, open <strong>Connect agent</strong> and create a key. It is shown once.</li>
 					<li>Paste the prompt below into the agent.</li>
-					<li>You approve the spec, then the task. The agent builds only after both are approved.</li>
+					<li>Tell the agent when the spec is approved, then when the task is approved. It marks both. You can also mark them in the app.</li>
 				</ol>
 				{@render sample('skill-install', curl('GET', '/api/v1/skill?install=1'), 'Install the skill')}
 				{@render sample('prompt', prompt, 'Agent prompt')}
@@ -171,10 +171,12 @@
 				<ol>
 					<li><strong>Report.</strong> <code>POST /api/v1/reports</code> with <code>title</code> and <code>content</code>. Messy is enough.</li>
 					<li>
-						<strong>Spec.</strong> <code>POST /api/v1/specs</code> with <code>report_ids</code>. Leave status off, or send
-						<code>draft</code>. <code>approved</code>, <code>in_dev</code>, and <code>completed</code> return 403.
+						<strong>Spec.</strong> <code>POST /api/v1/specs</code> with <code>report_ids</code>. Leave status as <code>draft</code>.
 					</li>
-					<li><strong>You approve the spec</strong> in Mint. Your name and the time are stored on it.</li>
+					<li>
+						<strong>Approve the spec</strong> by telling the agent. It sends <code>PATCH /api/v1/specs/{'{id}'}</code> with
+						<code>{'{ "status": "approved" }'}</code>. The agent name and the time are stored. You can use the Approve button instead.
+					</li>
 					<li>
 						<strong>Milestone.</strong> <code>POST /api/v1/milestones</code> with an outcome title, <code>spec_id</code>, and dates.
 						A draft spec returns 409. The title is a finished state, such as “Checkout stores an order.”
@@ -182,13 +184,22 @@
 					<li>
 						<strong>Task.</strong> <code>POST /api/v1/work</code> with <code>title</code>, <code>outcome</code>, <code>plan</code>,
 						<code>acceptance</code>, <code>spec_id</code>, <code>milestone_id</code>, <code>phase</code>, <code>priority</code>, and
-						<code>due_at</code>. Do not send <code>approve: true</code>. Do not use <code>POST /tasks</code>. That old checklist is not the plan.
+						<code>due_at</code>. Do not use <code>POST /tasks</code>. That old checklist is not the plan.
 					</li>
-					<li><strong>You approve the task.</strong> A claim before that returns 409.</li>
-					<li>The agent claims, posts notes, and posts a check. You accept the result. Then the agent releases it with a version.</li>
+					<li>
+						<strong>Approve the task</strong> by telling the agent. It sends <code>POST /api/v1/work/{'{id}'}/approve</code>. A claim before that returns 409.
+						Send <code>approve: true</code> on create only when you already approved that plan.
+					</li>
+					<li>
+						The agent claims, posts notes, and posts a check. When you accept the result, it sends
+						<code>POST /api/v1/work/{'{id}'}/accept</code>, then releases with a version.
+					</li>
 					<li><strong>Roadmap.</strong> Change a date on the milestone or the task. There is no roadmap record.</li>
 				</ol>
-				<p>A new ask during the build is a new report. Extra scope is <code>POST /api/v1/work/{'{id}'}/scope</code>, then wait.</p>
+				<p>
+					A new ask during the build is a new report. Extra scope is <code>POST /api/v1/work/{'{id}'}/scope</code>.
+					Tell the agent to approve, defer, or reject it.
+				</p>
 				<p>Creates return <code>{'{ "data": { "id": "…" } }'}</code> and HTTP 201. Use <code>data.id</code> on the next call.</p>
 			</section>
 
@@ -227,9 +238,16 @@
 			<section id="person">
 				<h2>A person decides</h2>
 				<p>
-					Approving a spec, approving a task, accepting a result, deciding a scope change, and dropping work belong to a person.
-					Those calls return <strong>403</strong> and a link. Send the person that link and stop.
+					The agent does not approve, accept, or drop on its own. When you say so, it marks the record. You can do the same in the app.
+					The name and the time are stored either way.
 				</p>
+				<ul>
+					<li><code>PATCH /api/v1/specs/{'{id}'}</code> with <code>{'{ "status": "approved" }'}</code>, <code>in_dev</code>, <code>completed</code>, or <code>draft</code></li>
+					<li><code>POST /api/v1/work/{'{id}'}/approve</code></li>
+					<li><code>POST /api/v1/work/{'{id}'}/accept</code></li>
+					<li><code>POST /api/v1/work/{'{id}'}/drop</code> with <code>note</code></li>
+					<li><code>POST /api/v1/work/{'{id}'}/decide</code> with <code>status</code> of <code>approved</code>, <code>deferred</code>, or <code>rejected</code></li>
+				</ul>
 			</section>
 
 			<section id="limits">
@@ -249,7 +267,7 @@
 					<li><strong>400</strong> — a field is wrong</li>
 					<li><strong>401</strong> — missing or unknown key</li>
 					<li><strong>402</strong> — a monthly cap</li>
-					<li><strong>403</strong> — a person has to do this</li>
+					<li><strong>403</strong> — this claim belongs to another agent</li>
 					<li><strong>404</strong> — not in this project</li>
 					<li><strong>409</strong> — the spec is still a draft, the task is not approved, or someone else holds the claim</li>
 					<li><strong>429</strong> — wait for <code>Retry-After</code></li>
