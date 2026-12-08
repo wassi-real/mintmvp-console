@@ -11,7 +11,7 @@
 
 <h2>Are project keys stored as a hash?</h2>
 <p>
-	Yes. The full key is shown once, when it is created, and is not written to the database. What is stored is a SHA-256 hash of the key, plus the first 15 characters so the list can show which key is which. A later request is checked by hashing the key you send and comparing that hash. The name in <code>X-Agent-Name</code> is whatever the caller types. It is not a separate login.
+	Yes. The full key is shown once, when it is created, and is not written to the database. What is stored is a SHA-256 hash of the key, plus the first 15 characters so the list can show which key is which. A later request is checked by hashing the key you send and comparing that hash. The name in X-Agent-Name is whatever the caller types. It is not a separate login. A limited key obeys the caps chosen when it was created, and those caps cannot go above the workspace plan. A super admin key is not rate limited and has no monthly write cap.
 </p>
 
 <h2>Are reports and specs encrypted, and where do they live?</h2>

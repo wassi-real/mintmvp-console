@@ -17,12 +17,21 @@ export const load: PageServerLoad = async (event) => {
 
 	const service = getServiceClient();
 	const period = new Date().toISOString().slice(0, 7);
-	const [keys, owner, usage] = await Promise.all([
-		context.supabase
-			.from('api_keys')
-			.select('id, name, key_prefix, created_by, created_at, last_used_at')
-			.eq('project_id', context.project.id)
-			.order('created_at', { ascending: false }),
+	const db = untyped(context);
+	const withAccess = await db
+		.from('api_keys')
+		.select('id, name, key_prefix, created_by, created_at, last_used_at, access, requests_per_minute, writes_per_month')
+		.eq('project_id', context.project.id)
+		.order('created_at', { ascending: false });
+	const accessMissing = Boolean(withAccess.error && /could not find the .+ column/i.test(withAccess.error.message));
+	const keys = accessMissing
+		? await db
+				.from('api_keys')
+				.select('id, name, key_prefix, created_by, created_at, last_used_at')
+				.eq('project_id', context.project.id)
+				.order('created_at', { ascending: false })
+		: withAccess;
+	const [owner, usage] = await Promise.all([
 		service
 			.from('organization_members')
 			.select('user_id')
@@ -45,7 +54,18 @@ export const load: PageServerLoad = async (event) => {
 	});
 
 	return {
-		keys: keys.data ?? [],
+		keys: ((keys.data ?? []) as Record<string, unknown>[]).map((key) => ({
+			id: String(key.id),
+			name: String(key.name ?? ''),
+			key_prefix: String(key.key_prefix ?? ''),
+			created_by: String(key.created_by ?? ''),
+			created_at: String(key.created_at ?? ''),
+			last_used_at: typeof key.last_used_at === 'string' ? key.last_used_at : null,
+			access: key.access === 'super' ? ('super' as const) : ('limited' as const),
+			requests_per_minute: typeof key.requests_per_minute === 'number' ? key.requests_per_minute : null,
+			writes_per_month: typeof key.writes_per_month === 'number' ? key.writes_per_month : null
+		})),
+		keyAccessReady: !accessMissing && !withAccess.error,
 		limits: planOf(premium),
 		usage: { writes: Number(usage.data?.writes ?? 0), reads: Number(usage.data?.reads ?? 0) },
 		apiBase: `${event.url.origin}/api/v1`,
@@ -59,25 +79,66 @@ export const actions: Actions = {
 		const context = await projectContext(event);
 		if (!context.canEdit) return fail(403, { message: VIEW_ONLY });
 
-		const name = text(await event.request.formData(), 'name');
+		const form = await event.request.formData();
+		const name = text(form, 'name');
 		if (name.length < 2 || name.length > 80) {
 			return fail(400, {
 				message: 'Please fix the highlighted fields.',
 				errors: { name: 'Give the key a name (2 to 80 characters).' }
 			});
 		}
+		const access = text(form, 'access') || 'limited';
+		if (access !== 'limited' && access !== 'super') {
+			return fail(400, { message: 'Choose limited or super admin.' });
+		}
+		const service = getServiceClient();
+		const { data: owner } = await service
+			.from('organization_members')
+			.select('user_id')
+			.eq('organization_id', context.project.organization_id)
+			.eq('role', 'owner')
+			.limit(1)
+			.maybeSingle();
+		const { premium } = owner ? await planFor(service, owner.user_id) : { premium: false };
+		const plan = planOf(premium);
+		const requests = wholeNumber(text(form, 'requests_per_minute'));
+		const writes = wholeNumber(text(form, 'writes_per_month'));
+		if (requests === 'bad' || writes === 'bad') {
+			return fail(400, { message: 'Limits must be whole numbers, 1 or more.' });
+		}
+		if (access === 'limited' && requests !== null && requests > plan.apiPerMinute) {
+			return fail(400, { message: `Requests a minute cannot be above ${plan.apiPerMinute} on the ${plan.name} plan.` });
+		}
+		if (access === 'limited' && writes !== null && writes > plan.apiWritesPerMonth) {
+			return fail(400, { message: `Writes a month cannot be above ${plan.apiWritesPerMonth.toLocaleString('en-US')} on the ${plan.name} plan.` });
+		}
 
 		// The full key is shown once and never stored. Only a prefix and a hash are kept.
 		const full = `mint_${randomBytes(24).toString('base64url')}`;
-		const { error: failure } = await context.supabase.from('api_keys').insert({
+		const row: Record<string, unknown> = {
 			project_id: context.project.id,
 			name,
 			key_prefix: full.slice(0, 15),
 			key_hash: createHash('sha256').update(full).digest('hex'),
-			created_by: displayName(context.profile)
-		});
-		if (failure) {
-			console.error('api key create failed:', failure.message);
+			created_by: displayName(context.profile),
+			access,
+			requests_per_minute: access === 'super' ? null : requests,
+			writes_per_month: access === 'super' ? null : writes
+		};
+		let saved = await untyped(context).from('api_keys').insert(row);
+		if (saved.error && /could not find the .+ column/i.test(saved.error.message)) {
+			if (access === 'super' || requests !== null || writes !== null) {
+				return fail(400, {
+					message: 'Key permissions are not in the database yet. Apply 20261208220000_api_key_access.sql in the Supabase SQL editor, then create the key again.'
+				});
+			}
+			delete row.access;
+			delete row.requests_per_minute;
+			delete row.writes_per_month;
+			saved = await untyped(context).from('api_keys').insert(row);
+		}
+		if (saved.error) {
+			console.error('api key create failed:', saved.error.message);
 			return fail(400, { message: 'Could not create the key. Please try again.' });
 		}
 
@@ -105,3 +166,11 @@ export const actions: Actions = {
 		return { message: 'Key revoked. Any agent using it will stop working.' };
 	}
 };
+
+function wholeNumber(raw: string): number | null | 'bad' {
+	if (!raw) return null;
+	if (!/^\d+$/.test(raw)) return 'bad';
+	const value = Number(raw);
+	if (!Number.isInteger(value) || value < 1) return 'bad';
+	return value;
+}

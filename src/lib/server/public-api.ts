@@ -51,6 +51,8 @@ export interface ApiContext {
 	keyName: string;
 	/** The agent's name: the X-Agent-Name header, or the key name. Claims belong to this name. */
 	actor: string;
+	/** A super admin key skips rate limits and monthly caps. */
+	uncapped: boolean;
 	premium: boolean;
 	plan: Plan;
 	ownerId: string;
@@ -79,16 +81,54 @@ function monthLabel(date: Date): string {
 	return date.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
+const SUPER_MINUTE = 1_000_000;
+const SUPER_MONTH = 2_000_000_000;
+
+interface KeyGrant {
+	uncapped: boolean;
+	/** Requests allowed this minute. Super admin uses a ceiling the key will not reach. */
+	perMinute: number;
+	/** This key's own write cap. Null means the workspace plan is the only write cap. */
+	writesPerMonth: number | null;
+}
+
+function missingColumn(error: { message?: string } | null): boolean {
+	return Boolean(error && /could not find the .+ column|does not exist|schema cache/i.test(error.message ?? ''));
+}
+
+/** This key's own writes this month. A missing table means the permission columns are not applied yet. */
+async function keyWrites(keyId: string): Promise<number | null> {
+	const period = new Date().toISOString().slice(0, 7);
+	const row = await from('api_key_usage_monthly').select('writes').eq('key_id', keyId).eq('period', period).maybeSingle();
+	if (row.error) {
+		if (!missingColumn(row.error)) console.error('api key usage read failed:', row.error.message);
+		return null;
+	}
+	return Number(row.data?.writes ?? 0);
+}
+
+async function noteKeyWrite(keyId: string): Promise<void> {
+	const period = new Date().toISOString().slice(0, 7);
+	const current = await keyWrites(keyId);
+	if (current === null) return;
+	const saved = await from('api_key_usage_monthly').upsert(
+		{ key_id: keyId, period, writes: current + 1, reads: 0 },
+		{ onConflict: 'key_id,period' }
+	);
+	if (saved.error && !missingColumn(saved.error)) console.error('api key usage write failed:', saved.error.message);
+}
+
 /**
- * Counts this request against the key's per-minute limit and, for writes, the project's monthly
- * limit. Returns a 429 response when a limit is reached.
+ * Counts this request against the key's per-minute limit and, for writes, the monthly limit.
+ * A super admin key is counted and not blocked. Returns a 429 response when a limit is reached.
  */
 async function meter(
 	event: RequestEvent,
 	keyId: string,
 	projectId: string,
 	plan: Plan,
-	premium: boolean
+	premium: boolean,
+	grant: KeyGrant
 ): Promise<Response | null> {
 	const write = !['GET', 'HEAD', 'OPTIONS'].includes(event.request.method);
 	const now = Date.now();
@@ -96,17 +136,31 @@ async function meter(
 	const today = new Date(now);
 	const monthReset = Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1) / 1000;
 
+	if (write && grant.writesPerMonth !== null) {
+		const used = await keyWrites(keyId);
+		if (used !== null && used >= grant.writesPerMonth) {
+			const wait = Math.max(1, Math.ceil(monthReset - now / 1000));
+			return fail(
+				429,
+				`This key has used its ${grant.writesPerMonth.toLocaleString('en-US')} writes for ${monthLabel(today)}. Raise the key's limit, or use a super admin key.`,
+				{ 'retry-after': String(wait) }
+			);
+		}
+	}
+
 	let allowed = true;
 	let reason: string | null = null;
 	let minuteHits = 1;
 	let monthWrites: number | null = null;
+	const minuteLimit = grant.perMinute;
+	const monthLimit = grant.uncapped ? SUPER_MONTH : plan.apiWritesPerMonth;
 
 	const { data, error } = await untyped({ supabase: getServiceClient() }).rpc('api_hit', {
 		p_key: keyId,
 		p_project: projectId,
 		p_write: write,
-		p_minute_limit: plan.apiPerMinute,
-		p_month_limit: plan.apiWritesPerMonth
+		p_minute_limit: minuteLimit,
+		p_month_limit: monthLimit
 	});
 	const row = (Array.isArray(data) ? data[0] : data) as
 		| { allowed: boolean; minute_hits: number; month_writes: number; reason: string | null }
@@ -119,7 +173,7 @@ async function meter(
 		const entry = fallbackWindows.get(keyId);
 		minuteHits = entry && entry.window === windowId ? entry.hits + 1 : 1;
 		fallbackWindows.set(keyId, { window: windowId, hits: minuteHits });
-		allowed = minuteHits <= plan.apiPerMinute;
+		allowed = minuteHits <= minuteLimit;
 		reason = allowed ? null : 'minute';
 	} else {
 		allowed = row.allowed;
@@ -129,16 +183,19 @@ async function meter(
 	}
 
 	const headers: Record<string, string> = {
-		'x-ratelimit-limit': String(plan.apiPerMinute),
-		'x-ratelimit-remaining': String(Math.max(plan.apiPerMinute - minuteHits, 0)),
+		'x-ratelimit-limit': String(minuteLimit),
+		'x-ratelimit-remaining': String(Math.max(minuteLimit - minuteHits, 0)),
 		'x-ratelimit-reset': String(minuteReset),
-		'x-monthly-write-limit': String(plan.apiWritesPerMonth)
+		'x-monthly-write-limit': String(grant.uncapped ? SUPER_MONTH : plan.apiWritesPerMonth)
 	};
-	if (monthWrites !== null) {
+	if (monthWrites !== null && !grant.uncapped) {
 		headers['x-monthly-writes-remaining'] = String(Math.max(plan.apiWritesPerMonth - monthWrites, 0));
 	}
 	event.locals.apiHeaders = headers;
-	if (allowed) return null;
+	if (allowed) {
+		if (write) await noteKeyWrite(keyId);
+		return null;
+	}
 
 	if (reason === 'month') {
 		const wait = Math.max(1, Math.ceil(monthReset - now / 1000));
@@ -154,7 +211,7 @@ async function meter(
 	const wait = Math.max(1, Math.ceil(minuteReset - now / 1000));
 	return fail(
 		429,
-		`Too many requests. This key can make ${plan.apiPerMinute} requests a minute on the ${plan.name} plan. Try again in ${wait} seconds.`,
+		`Too many requests. This key can make ${minuteLimit.toLocaleString('en-US')} requests a minute. Try again in ${wait} seconds.`,
 		{ ...headers, 'retry-after': String(wait) }
 	);
 }
@@ -222,16 +279,28 @@ export async function authenticate(event: RequestEvent): Promise<ApiContext | Re
 	}
 
 	const keyHash = createHash('sha256').update(token).digest('hex');
-	const { data: key, error: keyError } = await getServiceClient()
+	const db = untyped({ supabase: getServiceClient() });
+	const withGrant = await db
 		.from('api_keys')
-		.select('id, name, project_id, project:projects(*)')
+		.select('id, name, project_id, access, requests_per_minute, writes_per_month, project:projects(*)')
 		.eq('key_hash', keyHash)
 		.maybeSingle();
-	if (keyError) {
-		console.error('api key lookup failed:', keyError.message);
+	const keyResult = withGrant.error && missingColumn(withGrant.error)
+		? await db.from('api_keys').select('id, name, project_id, project:projects(*)').eq('key_hash', keyHash).maybeSingle()
+		: withGrant;
+	if (keyResult.error) {
+		console.error('api key lookup failed:', keyResult.error.message);
 		return fail(500, 'Could not check that API key.');
 	}
-	const project = key?.project as Row<'projects'> | null | undefined;
+	const key = keyResult.data as {
+		id: string;
+		name: string;
+		access?: string;
+		requests_per_minute?: number | null;
+		writes_per_month?: number | null;
+		project: Row<'projects'> | null;
+	} | null;
+	const project = key?.project ?? null;
 	if (!key || !project) return fail(401, 'That API key is not valid. It may have been revoked.');
 
 	const { data: owner } = await getServiceClient()
@@ -245,7 +314,12 @@ export async function authenticate(event: RequestEvent): Promise<ApiContext | Re
 
 	const { premium } = await planFor(getServiceClient(), owner.user_id);
 	const plan = planOf(premium);
-	const limited = await meter(event, key.id, project.id, plan, premium);
+	const uncapped = key.access === 'super';
+	const perMinute = uncapped
+		? SUPER_MINUTE
+		: clampLimit(key.requests_per_minute, plan.apiPerMinute) ?? plan.apiPerMinute;
+	const writesPerMonth = uncapped ? null : clampLimit(key.writes_per_month, plan.apiWritesPerMonth);
+	const limited = await meter(event, key.id, project.id, plan, premium, { uncapped, perMinute, writesPerMonth });
 	if (limited) return limited;
 
 	const named = cleanName(event.request.headers.get('x-agent-name') ?? '');
@@ -263,6 +337,7 @@ export async function authenticate(event: RequestEvent): Promise<ApiContext | Re
 		keyId: key.id,
 		keyName: key.name,
 		actor,
+		uncapped,
 		premium,
 		plan,
 		ownerId: owner.user_id,
@@ -271,9 +346,14 @@ export async function authenticate(event: RequestEvent): Promise<ApiContext | Re
 		work: {
 			db: getServiceClient(),
 			project: { id: project.id, organization_id: project.organization_id, name: project.name },
-			workPerMonth: plan.workPerMonth
+			workPerMonth: uncapped ? null : plan.workPerMonth
 		}
 	};
+}
+
+function clampLimit(value: unknown, ceiling: number): number | null {
+	if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) return null;
+	return Math.min(value, ceiling);
 }
 
 function dbMessage(error: { message: string; code?: string }): string {
@@ -414,6 +494,7 @@ async function recordActivity(ctx: ApiContext, action: string, metadata: Record<
 }
 
 async function assertMonthly(ctx: ApiContext, resource: ApiResource): Promise<string | null> {
+	if (ctx.uncapped) return null;
 	const cap = resource.monthly ? (ctx.premium ? resource.monthly.premium : resource.monthly.free) : 0;
 	if (!resource.monthly || cap === 0) return null;
 	const binding = BINDINGS[resource.slug];
@@ -463,19 +544,19 @@ export async function handleIndex(event: RequestEvent): Promise<Response> {
 	const writes = Number(usage?.writes ?? 0);
 	return reply({
 		project: projectPayload(ctx.project),
-		key: { id: ctx.keyId, name: ctx.keyName },
+		key: { id: ctx.keyId, name: ctx.keyName, access: ctx.uncapped ? 'super' : 'limited' },
 		agent: ctx.actor,
 		plan: {
 			name: ctx.plan.name,
-			requests_per_minute: ctx.plan.apiPerMinute,
-			writes_per_month: ctx.plan.apiWritesPerMonth,
-			work_items_per_month: ctx.plan.workPerMonth
+			requests_per_minute: ctx.uncapped ? null : ctx.plan.apiPerMinute,
+			writes_per_month: ctx.uncapped ? null : ctx.plan.apiWritesPerMonth,
+			work_items_per_month: ctx.uncapped ? null : ctx.plan.workPerMonth
 		},
 		usage: {
 			period,
 			writes,
 			reads: Number(usage?.reads ?? 0),
-			writes_remaining: Math.max(ctx.plan.apiWritesPerMonth - writes, 0)
+			writes_remaining: ctx.uncapped ? null : Math.max(ctx.plan.apiWritesPerMonth - writes, 0)
 		},
 		start: {
 			skill: '/api/v1/skill',

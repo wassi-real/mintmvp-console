@@ -17,6 +17,7 @@
 	let { data, form }: PageProps = $props();
 
 	let creating = $state(false);
+	let access = $state<'limited' | 'super'>('limited');
 	let revealed = $state('');
 	let copied = $state<'key' | 'prompt' | 'skill' | ''>('');
 	let revoking = $state<{ id: string; name: string } | null>(null);
@@ -57,9 +58,9 @@
 
 <PageHeader
 	title="Connect agent"
-	description="A key lets one agent work on this project only."
+	description="Each key is for one agent. Set its limits, or make it a super admin key with no caps."
 >
-	<button type="button" class="btn btn-primary" onclick={() => (creating = true)}>
+	<button type="button" class="btn btn-primary" onclick={() => { access = 'limited'; creating = true; }}>
 		<Plus size={20} /> New key
 	</button>
 </PageHeader>
@@ -107,6 +108,12 @@
 	</p>
 </details>
 
+{#if !data.keyAccessReady}
+	<p class="notice mb-8">
+		Key limits need <span class="mono">20261208220000_api_key_access.sql</span> in the Supabase SQL editor. Until then, every key uses the workspace plan.
+	</p>
+{/if}
+
 <p class="mb-8 text-muted">
 	{data.limits.apiPerMinute} requests a minute · {data.usage.writes.toLocaleString('en-US')} of {formatLimit(data.limits.apiWritesPerMonth)} writes this month · {writesLeft.toLocaleString('en-US')} left · {data.limits.name} plan.
 	<a class="link" href="/dashboard/billing">Plans</a>
@@ -125,6 +132,13 @@
 				<div class="min-w-64 flex-1">
 					<p class="font-semibold">{key.name}</p>
 					<p class="mono text-[0.9rem] text-muted">{key.key_prefix}…</p>
+					<p class="text-[0.9rem] text-muted">
+						{#if key.access === 'super'}
+							Super admin · no caps
+						{:else}
+							{key.requests_per_minute ?? data.limits.apiPerMinute} requests a minute · {formatLimit(key.writes_per_month ?? data.limits.apiWritesPerMonth)} writes a month
+						{/if}
+					</p>
 				</div>
 				<div class="text-[0.9rem] text-muted">
 					<p>Created by {key.created_by || 'unknown'} · <Time value={key.created_at} relative /></p>
@@ -160,6 +174,36 @@
 				aria-invalid={errors.name ? 'true' : undefined}
 			/>
 			{#if errors.name}<p class="field-error">{errors.name}</p>{/if}
+			<label class="label mt-4" for="key-access">Access</label>
+			<select id="key-access" name="access" class="select" bind:value={access}>
+				<option value="limited">Limited</option>
+				<option value="super">Super admin</option>
+			</select>
+			{#if access === 'limited'}
+				<label class="label mt-4" for="key-minute">Requests a minute</label>
+				<input
+					id="key-minute"
+					name="requests_per_minute"
+					class="input"
+					type="number"
+					min="1"
+					max={data.limits.apiPerMinute}
+					placeholder={String(data.limits.apiPerMinute)}
+				/>
+				<label class="label mt-4" for="key-writes">Writes a month</label>
+				<input
+					id="key-writes"
+					name="writes_per_month"
+					class="input"
+					type="number"
+					min="1"
+					max={data.limits.apiWritesPerMonth}
+					placeholder={formatLimit(data.limits.apiWritesPerMonth)}
+				/>
+				<p class="hint">Leave either blank to use the {data.limits.name} plan. A limited key cannot go above that plan.</p>
+			{:else}
+				<p class="hint">No request cap, no write cap, and no monthly cap on reports, specs, milestones, or tasks. It still only sees this project.</p>
+			{/if}
 			<p class="hint">The key can read and change this project only. Agents show up under this name unless they send X-Agent-Name.</p>
 			<div class="mt-8 flex flex-wrap justify-end gap-3">
 				<button type="button" class="btn" onclick={() => (creating = false)}>Cancel</button>
