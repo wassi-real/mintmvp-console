@@ -10,6 +10,7 @@
 	import Form from '#lib/components/Form.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import Time from '#lib/components/Time.svelte';
+import { KEY_PERMISSIONS, permissionGroups, permissionSummary } from '#lib/key-permissions.ts';
 	import { formatLimit } from '#lib/plans.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
 	import type { PageProps } from './$types';
@@ -18,6 +19,8 @@
 
 	let creating = $state(false);
 	let access = $state<'limited' | 'super'>('limited');
+	let picked = $state<Record<string, boolean>>(blankPicks());
+	const groups = permissionGroups();
 	let revealed = $state('');
 	let copied = $state<'key' | 'prompt' | 'skill' | ''>('');
 	let revoking = $state<{ id: string; name: string } | null>(null);
@@ -37,6 +40,32 @@
 		agentPrompt({ project: data.project.name, apiBase: data.apiBase, docsUrl: data.docsUrl, key: revealed })
 	);
 	const writesLeft = $derived(Math.max(data.limits.apiWritesPerMonth - data.usage.writes, 0));
+
+	function blankPicks(): Record<string, boolean> {
+		return Object.fromEntries(KEY_PERMISSIONS.map((item) => [item.id, false]));
+	}
+
+	function openCreate() {
+		access = 'limited';
+		picked = blankPicks();
+		creating = true;
+	}
+
+	function setAll(on: boolean) {
+		picked = Object.fromEntries(KEY_PERMISSIONS.map((item) => [item.id, on]));
+	}
+
+	function setGroup(group: string, on: boolean) {
+		const next = { ...picked };
+		for (const item of KEY_PERMISSIONS) {
+			if (item.group === group) next[item.id] = on;
+		}
+		picked = next;
+	}
+
+	function groupOn(group: string): boolean {
+		return KEY_PERMISSIONS.filter((item) => item.group === group).every((item) => picked[item.id]);
+	}
 
 	async function copy(what: 'key' | 'prompt' | 'skill') {
 		const text = what === 'key' ? revealed : what === 'prompt' ? prompt : data.skill;
@@ -58,9 +87,9 @@
 
 <PageHeader
 	title="Connect agent"
-	description="Each key is for one agent. Set its limits, or make it a super admin key with no caps."
+	description="Each key is for one agent. Tick what a limited key may do, or make a super admin key that can do everything."
 >
-	<button type="button" class="btn btn-primary" onclick={() => { access = 'limited'; creating = true; }}>
+	<button type="button" class="btn btn-primary" onclick={openCreate}>
 		<Plus size={20} /> New key
 	</button>
 </PageHeader>
@@ -113,6 +142,11 @@
 		Key limits need <span class="mono">20261208220000_api_key_access.sql</span> in the Supabase SQL editor. Until then, every key uses the workspace plan.
 	</p>
 {/if}
+{#if !data.permissionsReady}
+	<p class="notice mb-8">
+		Action ticks need <span class="mono">20261208230000_api_key_permissions.sql</span> in the Supabase SQL editor. Until then, a limited key can still do every action on this project.
+	</p>
+{/if}
 
 <p class="mb-8 text-muted">
 	{data.limits.apiPerMinute} requests a minute · {data.usage.writes.toLocaleString('en-US')} of {formatLimit(data.limits.apiWritesPerMonth)} writes this month · {writesLeft.toLocaleString('en-US')} left · {data.limits.name} plan.
@@ -132,13 +166,12 @@
 				<div class="min-w-64 flex-1">
 					<p class="font-semibold">{key.name}</p>
 					<p class="mono text-[0.9rem] text-muted">{key.key_prefix}…</p>
-					<p class="text-[0.9rem] text-muted">
-						{#if key.access === 'super'}
-							Super admin · no caps
-						{:else}
+					<p class="text-[0.9rem] text-muted">{permissionSummary(key.access, key.permissions)}</p>
+					{#if key.access !== 'super'}
+						<p class="text-[0.9rem] text-muted">
 							{key.requests_per_minute ?? data.limits.apiPerMinute} requests a minute · {formatLimit(key.writes_per_month ?? data.limits.apiWritesPerMonth)} writes a month
-						{/if}
-					</p>
+						</p>
+					{/if}
 				</div>
 				<div class="text-[0.9rem] text-muted">
 					<p>Created by {key.created_by || 'unknown'} · <Time value={key.created_at} relative /></p>
@@ -159,7 +192,7 @@
 	</div>
 {/if}
 
-<Dialog bind:open={creating} title="New agent key">
+<Dialog bind:open={creating} title="New agent key" size="lg">
 	<Form action="?/create" reset={false}>
 		{#snippet children({ pending, errors })}
 			<label class="label" for="key-name">Name</label>
@@ -180,6 +213,39 @@
 				<option value="super">Super admin</option>
 			</select>
 			{#if access === 'limited'}
+				<div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+					<p class="label mb-0">What this key may do</p>
+					<div class="flex gap-2">
+						<button type="button" class="btn btn-sm" onclick={() => setAll(true)}>Select all</button>
+						<button type="button" class="btn btn-sm" onclick={() => setAll(false)}>Clear</button>
+					</div>
+				</div>
+				<p class="hint">Tick only the actions this agent should have. Anything left off returns an error.</p>
+				<div class="mt-3 grid gap-4">
+					{#each groups as group (group.group)}
+						<fieldset class="rounded-block border border-line p-4">
+							<legend class="px-1">
+								<label class="flex items-center gap-3 font-semibold">
+									<input
+										type="checkbox"
+										class="checkbox"
+										checked={groupOn(group.group)}
+										onchange={(event) => setGroup(group.group, event.currentTarget.checked)}
+									/>
+									{group.group}
+								</label>
+							</legend>
+							<div class="mt-3 grid gap-2 sm:grid-cols-2">
+								{#each group.items as item (item.id)}
+									<label class="flex items-center gap-3">
+										<input type="checkbox" name="perm" value={item.id} class="checkbox" bind:checked={picked[item.id]} />
+										<span>{item.label}</span>
+									</label>
+								{/each}
+							</div>
+						</fieldset>
+					{/each}
+				</div>
 				<label class="label mt-4" for="key-minute">Requests a minute</label>
 				<input
 					id="key-minute"
@@ -202,7 +268,7 @@
 				/>
 				<p class="hint">Leave either blank to use the {data.limits.name} plan. A limited key cannot go above that plan.</p>
 			{:else}
-				<p class="hint">No request cap, no write cap, and no monthly cap on reports, specs, milestones, or tasks. It still only sees this project.</p>
+				<p class="hint">Every action, with no request cap, no write cap, and no monthly cap on reports, specs, milestones, or tasks. It still only sees this project.</p>
 			{/if}
 			<p class="hint">The key can read and change this project only. Agents show up under this name unless they send X-Agent-Name.</p>
 			<div class="mt-8 flex flex-wrap justify-end gap-3">

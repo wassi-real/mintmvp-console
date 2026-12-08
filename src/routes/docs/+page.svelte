@@ -256,7 +256,7 @@
 					Free: {PLANS.free.apiPerMinute} requests a minute, {formatLimit(PLANS.free.apiWritesPerMonth)} writes a month,
 					{formatLimit(PLANS.free.workPerMonth)} new tasks a month, 5 reports, and 30 specs or milestones.
 					Mint (${PLANS.mint.price}): {PLANS.mint.apiPerMinute} a minute, {formatLimit(PLANS.mint.apiWritesPerMonth)} writes,
-					unlimited tasks, 40 reports. A limited key can be set lower when you create it. A super admin key has no request cap, no write cap, and no monthly cap on reports, specs, milestones, or tasks. A <strong>429</strong> includes <code>Retry-After</code> in seconds. Wait, then try once.
+					unlimited tasks, 40 reports. A limited key only does the actions you tick when you create it, and its request and write numbers can be set lower than the plan. A super admin key can do every action, with no request cap, no write cap, and no monthly cap. A <strong>429</strong> includes <code>Retry-After</code> in seconds. Wait, then try once.
 				</p>
 			</section>
 
@@ -267,7 +267,7 @@
 					<li><strong>400</strong> — a field is wrong</li>
 					<li><strong>401</strong> — missing or unknown key</li>
 					<li><strong>402</strong> — a monthly cap</li>
-					<li><strong>403</strong> — this claim belongs to another agent</li>
+					<li><strong>403</strong> — this key was not allowed to do that, or the claim belongs to another agent</li>
 					<li><strong>404</strong> — not in this project</li>
 					<li><strong>409</strong> — the spec is still a draft, the task is not approved, or someone else holds the claim</li>
 					<li><strong>429</strong> — wait for <code>Retry-After</code></li>

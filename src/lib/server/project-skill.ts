@@ -81,23 +81,32 @@ export async function buildProjectSkill(input: {
 	project: SkillProject;
 	origin: string;
 	agent?: string;
+	/** Omitted means show the project, its milestones, and its open work. */
+	visible?: { project?: boolean; milestones?: boolean; work?: boolean };
 }): Promise<string> {
 	const { scope, project, origin } = input;
+	const seeProject = input.visible?.project !== false;
+	const seeMilestones = input.visible?.milestones !== false;
+	const seeWork = input.visible?.work !== false;
 	const api = `${origin}/api/v1`;
-	const today = await board(scope);
-	const withStart = await scope.db
-		.from('milestones')
-		.select('title, priority, phase, due_date, start_date')
-		.eq('project_id', scope.project.id)
-		.order('due_date', { ascending: true })
-		.limit(8);
-	const datesReady = !withStart.error || !/could not find the .+ column/i.test(withStart.error.message);
-	const upcoming = datesReady
-		? withStart
-		: await scope.db
+	const today = seeWork ? await board(scope) : null;
+	const withStart = seeMilestones
+		? await scope.db
 				.from('milestones')
-				.select('title, priority, phase, due_date')
+				.select('title, priority, phase, due_date, start_date')
 				.eq('project_id', scope.project.id)
+				.order('due_date', { ascending: true })
+				.limit(8)
+		: null;
+	const datesReady = !withStart || !withStart.error || !/could not find the .+ column/i.test(withStart.error.message);
+	const upcoming = !seeMilestones
+		? null
+		: datesReady
+			? withStart
+			: await scope.db
+					.from('milestones')
+					.select('title, priority, phase, due_date')
+					.eq('project_id', scope.project.id)
 				.order('due_date', { ascending: true })
 				.limit(8);
 	const lines: string[] = [];
@@ -110,13 +119,17 @@ export async function buildProjectSkill(input: {
 	if (input.agent) lines.push(`This request is from “${input.agent}”. Keep sending that name in X-Agent-Name.`);
 	lines.push('');
 	lines.push('## What this project is');
-	lines.push(project.description?.trim() || 'No description has been written yet.');
-	const links = [
-		project.production_url ? `Live site: ${project.production_url}` : '',
-		project.staging_url ? `Staging: ${project.staging_url}` : '',
-		project.repo_url ? `Repository: ${project.repo_url}` : ''
-	].filter(Boolean);
-	if (links.length) lines.push(links.join('\n'));
+	if (!seeProject) {
+		lines.push('This key cannot read the project.');
+	} else {
+		lines.push(project.description?.trim() || 'No description has been written yet.');
+		const links = [
+			project.production_url ? `Live site: ${project.production_url}` : '',
+			project.staging_url ? `Staging: ${project.staging_url}` : '',
+			project.repo_url ? `Repository: ${project.repo_url}` : ''
+		].filter(Boolean);
+		if (links.length) lines.push(links.join('\n'));
+	}
 	lines.push('');
 	lines.push('## Be strict');
 	lines.push(
@@ -167,27 +180,35 @@ export async function buildProjectSkill(input: {
 	lines.push('- On 429, wait the number of seconds in Retry-After.');
 	lines.push('');
 	lines.push('## On the calendar');
-	if (!datesReady) {
-		lines.push('Start dates are not stored yet. Omit start_date until a person applies 20261204210000_schedule.sql. If another call says a column is missing, omit that field and say so.');
-	}
-	const dated = (upcoming.data ?? []).filter((row) => row.due_date || ('start_date' in row && row.start_date));
-	if (upcoming.error || dated.length === 0) {
-		lines.push('No milestone has a start or a due date yet. Add one before you promise a day.');
+	const dated = seeMilestones
+		? (upcoming?.data ?? []).filter((row) => row.due_date || ('start_date' in row && row.start_date))
+		: [];
+	if (!seeMilestones) {
+		lines.push('This key cannot read milestones.');
 	} else {
-		for (const row of dated) {
-			const when = [
-				'start_date' in row && row.start_date ? `starts ${row.start_date}` : '',
-				row.due_date ? `due ${row.due_date}` : ''
-			]
-				.filter(Boolean)
-				.join(', ');
-			lines.push(`- ${row.priority ?? 'p3_normal'} · ${row.phase ?? 'planning'} · ${row.title}. ${when}.`);
+		if (!datesReady) {
+			lines.push('Start dates are not stored yet. Omit start_date until a person applies 20261204210000_schedule.sql. If another call says a column is missing, omit that field and say so.');
+		}
+		if (upcoming?.error || dated.length === 0) {
+			lines.push('No milestone has a start or a due date yet. Add one before you promise a day.');
+		} else {
+			for (const row of dated) {
+				const when = [
+					'start_date' in row && row.start_date ? `starts ${row.start_date}` : '',
+					row.due_date ? `due ${row.due_date}` : ''
+				]
+					.filter(Boolean)
+					.join(', ');
+				lines.push(`- ${row.priority ?? 'p3_normal'} · ${row.phase ?? 'planning'} · ${row.title}. ${when}.`);
+			}
 		}
 	}
 	lines.push('Higher priority is p1_critical, then p2_high, then p3_normal, then p4_low. Do not put a low-priority change ahead of a higher one that is already due.');
 	lines.push('');
 	lines.push('## Open right now');
-	if (!today.ready) {
+	if (!seeWork) {
+		lines.push('This key cannot read tasks.');
+	} else if (!today?.ready) {
 		lines.push('The work loop is not available on this server yet.');
 	} else if (today.needsYou.length + today.moving.length + today.slipped.length === 0) {
 		lines.push('Nothing is open. For a new change, follow the order above: report, then spec, then milestone, then POST /work. Mark the spec approved when the person says so, then the task, before you build.');

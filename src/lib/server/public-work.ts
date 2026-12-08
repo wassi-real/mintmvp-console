@@ -1,7 +1,8 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { WORK_STATES } from '#lib/constants.ts';
 import { buildProjectSkill, installableSkill } from './project-skill.ts';
-import { authenticate, blockIfSpecDraft, fail, pageOf, readJson, reply, type ApiContext } from './public-api.ts';
+import { KEY_PERMISSIONS } from '#lib/key-permissions.ts';
+import { authenticate, blockIfSpecDraft, can, fail, forbid, pageOf, readJson, reply, type ApiContext } from './public-api.ts';
 import {
 	acceptWork,
 	addNote,
@@ -106,15 +107,32 @@ export async function handleSkill(event: RequestEvent): Promise<Response> {
 		scope: ctx.work,
 		project: ctx.project,
 		origin: event.url.origin,
-		agent: ctx.actor
+		agent: ctx.actor,
+		visible: {
+			project: can(ctx, 'project.read'),
+			milestones: can(ctx, 'milestones.read'),
+			work: can(ctx, 'work.read')
+		}
 	});
-	return reply({ skill });
+	const allowed = ctx.permissions
+		? KEY_PERMISSIONS.filter((item) => ctx.permissions!.includes(item.id)).map((item) => `- ${item.label}`)
+		: [];
+	const abilities = ctx.permissions
+		? allowed.length
+			? `\n\n## What this key may do\n${allowed.join('\n')}\nAnything not listed returns 403.\n`
+			: '\n\n## What this key may do\nNothing. Each other call returns 403.\n'
+		: ctx.uncapped
+			? '\n\n## What this key may do\nEvery action on this project. No request cap and no write cap.\n'
+			: '\n\n## What this key may do\nEvery action on this project.\n';
+	return reply({ skill: skill + abilities });
 }
 
 export async function handleBoard(event: RequestEvent): Promise<Response> {
 	const ctx = await authenticate(event);
 	if (ctx instanceof Response) return ctx;
 	if (event.request.method !== 'GET') return fail(405, 'Use GET on /api/v1/board.');
+	const blocked = forbid(ctx, 'work.read');
+	if (blocked) return blocked;
 	const value = await board(ctx.work);
 	if (!value.ready) return fail(503, 'The work loop is not set up on this server yet. Ask the owner to apply the latest migration.');
 	return reply({ data: boardPayload(event, ctx, value) });
@@ -125,6 +143,8 @@ export async function handleWorkList(event: RequestEvent): Promise<Response> {
 	if (ctx instanceof Response) return ctx;
 
 	if (event.request.method === 'GET') {
+		const blocked = forbid(ctx, 'work.read');
+		if (blocked) return blocked;
 		const page = pageOf(event.url);
 		if ('error' in page) return fail(400, page.error);
 		const state = event.url.searchParams.get('state') ?? '';
@@ -143,6 +163,8 @@ export async function handleWorkList(event: RequestEvent): Promise<Response> {
 	if (event.request.method !== 'POST') return fail(405, 'Use GET or POST on /api/v1/work.');
 	const body = await readJson(event.request);
 	if ('error' in body) return fail(400, body.error);
+	const creating = forbid(ctx, ...(body.value.approve === true ? ['work.create', 'work.approve'] : ['work.create']));
+	if (creating) return creating;
 	if (body.value.spec_id) {
 		const blocked = await blockIfSpecDraft(event.url.origin, ctx.project.id, body.value.spec_id, 'write a task');
 		if (blocked) return blocked;
@@ -157,6 +179,8 @@ export async function handleWorkItem(event: RequestEvent): Promise<Response> {
 	const id = event.params.id ?? '';
 
 	if (event.request.method === 'GET') {
+		const blocked = forbid(ctx, 'work.read');
+		if (blocked) return blocked;
 		const detail = await workDetail(ctx.work, id);
 		return send(detail, (value) => ({
 			...withUrl(event, ctx, value.item),
@@ -168,6 +192,8 @@ export async function handleWorkItem(event: RequestEvent): Promise<Response> {
 	}
 
 	if (event.request.method !== 'PATCH') return fail(405, 'Use GET or PATCH on this work.');
+	const editing = forbid(ctx, 'work.edit');
+	if (editing) return editing;
 	const body = await readJson(event.request);
 	if ('error' in body) return fail(400, body.error);
 	const edited = await editPlan(ctx.work, ctx.agent, id, body.value);
@@ -185,6 +211,29 @@ export async function handleWorkAction(event: RequestEvent): Promise<Response> {
 	if ('error' in body) return fail(400, body.error);
 	const input = body.value;
 	const shape = (item: WorkItem) => withUrl(event, ctx, item);
+
+	const actionPermission: Record<string, string> = {
+		claim: 'work.claim',
+		handoff: 'work.handoff',
+		notes: 'work.notes',
+		checks: 'work.checks',
+		scope: 'work.scope',
+		approve: 'work.approve',
+		accept: 'work.accept',
+		drop: 'work.drop',
+		decide: 'work.decide',
+		release: 'work.release',
+		reopen: 'work.reopen'
+	};
+	const needed = actionPermission[action];
+	if (!needed) {
+		return fail(
+			404,
+			'Unknown action. Use claim, handoff, notes, checks, scope, approve, accept, decide, drop, release or reopen.'
+		);
+	}
+	const blocked = forbid(ctx, needed);
+	if (blocked) return blocked;
 
 	switch (action) {
 		case 'claim':

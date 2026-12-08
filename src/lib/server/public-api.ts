@@ -7,6 +7,7 @@ import {
 	type ApiField,
 	type ApiResource
 } from '#lib/api-reference.ts';
+import { KEY_PERMISSIONS, permissionLabel, readPermissions } from '#lib/key-permissions.ts';
 import { planOf, type Plan } from '#lib/plans.ts';
 import { planFor } from './billing.ts';
 import { untyped } from './crud.ts';
@@ -53,6 +54,8 @@ export interface ApiContext {
 	actor: string;
 	/** A super admin key skips rate limits and monthly caps. */
 	uncapped: boolean;
+	/** Null means every action. An array is exactly what a limited key was allowed to do. */
+	permissions: readonly string[] | null;
 	premium: boolean;
 	plan: Plan;
 	ownerId: string;
@@ -280,11 +283,19 @@ export async function authenticate(event: RequestEvent): Promise<ApiContext | Re
 
 	const keyHash = createHash('sha256').update(token).digest('hex');
 	const db = untyped({ supabase: getServiceClient() });
-	const withGrant = await db
+	const fullKey = await db
 		.from('api_keys')
-		.select('id, name, project_id, access, requests_per_minute, writes_per_month, project:projects(*)')
+		.select('id, name, project_id, access, requests_per_minute, writes_per_month, permissions, project:projects(*)')
 		.eq('key_hash', keyHash)
 		.maybeSingle();
+	const withGrant =
+		fullKey.error && missingColumn(fullKey.error) && /permissions/i.test(fullKey.error.message ?? '')
+			? await db
+					.from('api_keys')
+					.select('id, name, project_id, access, requests_per_minute, writes_per_month, project:projects(*)')
+					.eq('key_hash', keyHash)
+					.maybeSingle()
+			: fullKey;
 	const keyResult = withGrant.error && missingColumn(withGrant.error)
 		? await db.from('api_keys').select('id, name, project_id, project:projects(*)').eq('key_hash', keyHash).maybeSingle()
 		: withGrant;
@@ -298,6 +309,7 @@ export async function authenticate(event: RequestEvent): Promise<ApiContext | Re
 		access?: string;
 		requests_per_minute?: number | null;
 		writes_per_month?: number | null;
+		permissions?: unknown;
 		project: Row<'projects'> | null;
 	} | null;
 	const project = key?.project ?? null;
@@ -315,6 +327,7 @@ export async function authenticate(event: RequestEvent): Promise<ApiContext | Re
 	const { premium } = await planFor(getServiceClient(), owner.user_id);
 	const plan = planOf(premium);
 	const uncapped = key.access === 'super';
+	const permissions = uncapped ? null : readPermissions(key.permissions);
 	const perMinute = uncapped
 		? SUPER_MINUTE
 		: clampLimit(key.requests_per_minute, plan.apiPerMinute) ?? plan.apiPerMinute;
@@ -338,6 +351,7 @@ export async function authenticate(event: RequestEvent): Promise<ApiContext | Re
 		keyName: key.name,
 		actor,
 		uncapped,
+		permissions,
 		premium,
 		plan,
 		ownerId: owner.user_id,
@@ -354,6 +368,50 @@ export async function authenticate(event: RequestEvent): Promise<ApiContext | Re
 function clampLimit(value: unknown, ceiling: number): number | null {
 	if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) return null;
 	return Math.min(value, ceiling);
+}
+
+export function can(ctx: ApiContext, id: string): boolean {
+	return ctx.permissions === null || ctx.permissions.includes(id);
+}
+
+/** 403 when a limited key is missing one of these actions. Null permissions and super admin pass. */
+export function forbid(ctx: ApiContext, ...ids: string[]): Response | null {
+	if (ctx.permissions === null) return null;
+	const missing = ids.filter((id) => !ctx.permissions!.includes(id));
+	if (missing.length === 0) return null;
+	const labels = missing.map((id) => permissionLabel(id).toLowerCase());
+	const list = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+	return fail(403, `This key cannot ${list}. Turn that on for this key, or use a super admin key.`);
+}
+
+const RESOURCE_ACTION: Record<string, Partial<Record<'GET' | 'POST' | 'PATCH' | 'DELETE', string>>> = {
+	project: { GET: 'project.read', PATCH: 'project.write' },
+	reports: { GET: 'reports.read', POST: 'reports.write', PATCH: 'reports.write', DELETE: 'reports.delete' },
+	'report-folders': { GET: 'folders.read', POST: 'folders.write', PATCH: 'folders.write', DELETE: 'folders.delete' },
+	specs: { GET: 'specs.read', POST: 'specs.write', DELETE: 'specs.delete' },
+	milestones: { GET: 'milestones.read', POST: 'milestones.write', PATCH: 'milestones.write', DELETE: 'milestones.delete' },
+	tasks: { GET: 'checklist.read', POST: 'checklist.write', PATCH: 'checklist.write', DELETE: 'checklist.delete' },
+	'monitoring-targets': {
+		GET: 'monitoring.read',
+		POST: 'monitoring.write',
+		PATCH: 'monitoring.write',
+		DELETE: 'monitoring.delete'
+	},
+	activity: { GET: 'activity.read' }
+};
+
+function forbidResource(ctx: ApiContext, slug: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE'): Response | null {
+	if (slug === 'specs' && method === 'PATCH') {
+		if (can(ctx, 'specs.write') || can(ctx, 'specs.approve')) return null;
+		return forbid(ctx, 'specs.write');
+	}
+	const id = RESOURCE_ACTION[slug]?.[method];
+	if (!id) return fail(403, 'This key cannot do that. Turn it on for this key, or use a super admin key.');
+	return forbid(ctx, id);
+}
+
+function allowedMethods(ctx: ApiContext, slug: string, methods: readonly ('GET' | 'POST' | 'PATCH' | 'DELETE')[]): string[] {
+	return methods.filter((method) => forbidResource(ctx, slug, method) === null);
 }
 
 function dbMessage(error: { message: string; code?: string }): string {
@@ -542,9 +600,15 @@ export async function handleIndex(event: RequestEvent): Promise<Response> {
 		.eq('period', period)
 		.maybeSingle();
 	const writes = Number(usage?.writes ?? 0);
+	const seeProject = can(ctx, 'project.read');
 	return reply({
-		project: projectPayload(ctx.project),
-		key: { id: ctx.keyId, name: ctx.keyName, access: ctx.uncapped ? 'super' : 'limited' },
+		project: seeProject ? projectPayload(ctx.project) : { id: ctx.project.id, name: ctx.project.name },
+		key: {
+			id: ctx.keyId,
+			name: ctx.keyName,
+			access: ctx.uncapped ? 'super' : 'limited',
+			permissions: ctx.permissions ?? KEY_PERMISSIONS.map((item) => item.id)
+		},
 		agent: ctx.actor,
 		plan: {
 			name: ctx.plan.name,
@@ -563,11 +627,11 @@ export async function handleIndex(event: RequestEvent): Promise<Response> {
 			board: '/api/v1/board',
 			work: '/api/v1/work'
 		},
-		resources: API_RESOURCES.map((resource) => ({
-			name: resource.slug,
-			methods: resource.methods,
-			path: `/api/v1/${resource.slug}`
-		}))
+		resources: API_RESOURCES.flatMap((resource) => {
+			const methods = allowedMethods(ctx, resource.slug, resource.methods);
+			if (methods.length === 0) return [];
+			return [{ name: resource.slug, methods, path: `/api/v1/${resource.slug}` }];
+		})
 	});
 }
 
@@ -590,6 +654,8 @@ export async function handleCollection(event: RequestEvent): Promise<Response> {
 	}
 
 	if (slug === 'project') {
+		const blocked = forbidResource(ctx, slug, method === 'PATCH' ? 'PATCH' : 'GET');
+		if (blocked) return blocked;
 		if (method === 'GET') return reply({ data: projectPayload(ctx.project) });
 		const body = await readJson(event.request);
 		if ('error' in body) return fail(400, body.error);
@@ -607,6 +673,14 @@ export async function handleCollection(event: RequestEvent): Promise<Response> {
 
 	const binding = BINDINGS[slug];
 	if (!binding) return fail(404, 'That resource does not exist. See /docs.');
+
+	if (slug !== 'specs' || method === 'GET') {
+		const blocked = forbidResource(ctx, slug, method);
+		if (blocked) return blocked;
+	} else if (!can(ctx, 'specs.write') && !can(ctx, 'specs.approve')) {
+		const blocked = forbid(ctx, 'specs.write');
+		if (blocked) return blocked;
+	}
 
 	if (method === 'GET') {
 		const page = pageOf(event.url);
@@ -638,6 +712,12 @@ export async function handleCollection(event: RequestEvent): Promise<Response> {
 	if ('error' in body) return fail(400, body.error);
 	const picked = pickFields(body.value, resource.fields, 'create');
 	if ('error' in picked) return fail(400, picked.error);
+	if (slug === 'specs') {
+		const needs = ['specs.write'];
+		if (typeof picked.value.status === 'string' && picked.value.status !== 'draft') needs.push('specs.approve');
+		const blocked = forbid(ctx, ...needs);
+		if (blocked) return blocked;
+	}
 	const reportIds = slug === 'specs' ? takeReportIds(picked.value) : null;
 	if (slug === 'milestones' && picked.value.spec_id) {
 		const blocked = await blockIfSpecDraft(event.url.origin, ctx.project.id, picked.value.spec_id, 'add a milestone');
@@ -694,6 +774,10 @@ export async function handleItem(event: RequestEvent): Promise<Response> {
 	}
 
 	const binding = BINDINGS[slug];
+	if (method === 'GET' || method === 'DELETE' || (method === 'PATCH' && slug !== 'specs')) {
+		const blocked = forbidResource(ctx, slug, method);
+		if (blocked) return blocked;
+	}
 	if (method === 'GET') {
 		const { data, error } = await from(binding.table)
 			.select('*')
@@ -736,6 +820,13 @@ export async function handleItem(event: RequestEvent): Promise<Response> {
 	if ('error' in body) return fail(400, body.error);
 	const picked = pickFields(body.value, resource.fields, 'update');
 	if ('error' in picked) return fail(400, picked.error);
+	if (slug === 'specs') {
+		const needs: string[] = [];
+		if ('status' in picked.value) needs.push('specs.approve');
+		if (Object.keys(picked.value).some((name) => name !== 'status')) needs.push('specs.write');
+		const blocked = forbid(ctx, ...(needs.length > 0 ? needs : ['specs.write']));
+		if (blocked) return blocked;
+	}
 	const reportIds = slug === 'specs' ? takeReportIds(picked.value) : null;
 	if (slug === 'specs' && reportIds && Object.keys(picked.value).length === 0) {
 		const existing = await from(binding.table).select('*').eq('id', id).eq('project_id', ctx.project.id).maybeSingle();
@@ -773,6 +864,8 @@ export async function handleComments(event: RequestEvent): Promise<Response> {
 	const ctx = await authenticate(event);
 	if (ctx instanceof Response) return ctx;
 	if (!(await taskInProject(ctx, taskId))) return fail(404, 'That task is not in this project.');
+	const blocked = forbid(ctx, event.request.method === 'GET' ? 'checklist.read' : 'checklist.comment');
+	if (blocked) return blocked;
 
 	if (event.request.method === 'GET') {
 		const { data, error } = await from('task_comments')
@@ -811,6 +904,8 @@ export async function handleComment(event: RequestEvent): Promise<Response> {
 	const ctx = await authenticate(event);
 	if (ctx instanceof Response) return ctx;
 	if (!(await taskInProject(ctx, taskId))) return fail(404, 'That task is not in this project.');
+	const blocked = forbid(ctx, 'checklist.comment');
+	if (blocked) return blocked;
 	const { data, error } = await from('task_comments')
 		.delete()
 		.eq('id', commentId)

@@ -1,5 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { createHash, randomBytes } from 'node:crypto';
+import { KEY_PERMISSIONS, knownPermission, readPermissions } from '#lib/key-permissions.ts';
 import { planOf } from '#lib/plans.ts';
 import { logActivity } from '#lib/server/activity.ts';
 import { planFor } from '#lib/server/billing.ts';
@@ -18,11 +19,21 @@ export const load: PageServerLoad = async (event) => {
 	const service = getServiceClient();
 	const period = new Date().toISOString().slice(0, 7);
 	const db = untyped(context);
-	const withAccess = await db
+	const withPermissions = await db
 		.from('api_keys')
-		.select('id, name, key_prefix, created_by, created_at, last_used_at, access, requests_per_minute, writes_per_month')
+		.select('id, name, key_prefix, created_by, created_at, last_used_at, access, requests_per_minute, writes_per_month, permissions')
 		.eq('project_id', context.project.id)
 		.order('created_at', { ascending: false });
+	const permissionsMissing = Boolean(
+		withPermissions.error && /permissions/i.test(withPermissions.error.message) && /could not find the .+ column/i.test(withPermissions.error.message)
+	);
+	const withAccess = permissionsMissing
+		? await db
+				.from('api_keys')
+				.select('id, name, key_prefix, created_by, created_at, last_used_at, access, requests_per_minute, writes_per_month')
+				.eq('project_id', context.project.id)
+				.order('created_at', { ascending: false })
+		: withPermissions;
 	const accessMissing = Boolean(withAccess.error && /could not find the .+ column/i.test(withAccess.error.message));
 	const keys = accessMissing
 		? await db
@@ -63,9 +74,11 @@ export const load: PageServerLoad = async (event) => {
 			last_used_at: typeof key.last_used_at === 'string' ? key.last_used_at : null,
 			access: key.access === 'super' ? ('super' as const) : ('limited' as const),
 			requests_per_minute: typeof key.requests_per_minute === 'number' ? key.requests_per_minute : null,
-			writes_per_month: typeof key.writes_per_month === 'number' ? key.writes_per_month : null
+			writes_per_month: typeof key.writes_per_month === 'number' ? key.writes_per_month : null,
+			permissions: readPermissions(key.permissions)
 		})),
 		keyAccessReady: !accessMissing && !withAccess.error,
+		permissionsReady: !permissionsMissing && !accessMissing && !withAccess.error,
 		limits: planOf(premium),
 		usage: { writes: Number(usage.data?.writes ?? 0), reads: Number(usage.data?.reads ?? 0) },
 		apiBase: `${event.url.origin}/api/v1`,
@@ -101,6 +114,7 @@ export const actions: Actions = {
 			.maybeSingle();
 		const { premium } = owner ? await planFor(service, owner.user_id) : { premium: false };
 		const plan = planOf(premium);
+		const chosen = [...new Set(form.getAll('perm').map(String).filter(knownPermission))];
 		const requests = wholeNumber(text(form, 'requests_per_minute'));
 		const writes = wholeNumber(text(form, 'writes_per_month'));
 		if (requests === 'bad' || writes === 'bad') {
@@ -123,18 +137,27 @@ export const actions: Actions = {
 			created_by: displayName(context.profile),
 			access,
 			requests_per_minute: access === 'super' ? null : requests,
-			writes_per_month: access === 'super' ? null : writes
+			writes_per_month: access === 'super' ? null : writes,
+			permissions: access === 'super' ? null : chosen
 		};
 		let saved = await untyped(context).from('api_keys').insert(row);
 		if (saved.error && /could not find the .+ column/i.test(saved.error.message)) {
-			if (access === 'super' || requests !== null || writes !== null) {
+			const customLimits = access === 'super' || requests !== null || writes !== null;
+			const customActions = access === 'limited' && chosen.length !== KEY_PERMISSIONS.length;
+			if (/permissions/i.test(saved.error.message) && customActions) {
 				return fail(400, {
-					message: 'Key permissions are not in the database yet. Apply 20261208220000_api_key_access.sql in the Supabase SQL editor, then create the key again.'
+					message: 'Action ticks are not in the database yet. Apply 20261208230000_api_key_permissions.sql in the Supabase SQL editor, then create the key again.'
+				});
+			}
+			if (customLimits || customActions) {
+				return fail(400, {
+					message: 'Key permissions are not in the database yet. Apply 20261208220000_api_key_access.sql and 20261208230000_api_key_permissions.sql in the Supabase SQL editor, then create the key again.'
 				});
 			}
 			delete row.access;
 			delete row.requests_per_minute;
 			delete row.writes_per_month;
+			delete row.permissions;
 			saved = await untyped(context).from('api_keys').insert(row);
 		}
 		if (saved.error) {
