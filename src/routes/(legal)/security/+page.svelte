@@ -1,6 +1,6 @@
 <svelte:head>
 	<title>Security · Console</title>
-	<meta name="description" content="How Mint Console stores project keys, plan text, and who can read them." />
+	<meta name="description" content="How Sympol stores project keys, plan text, and who can read them." />
 </svelte:head>
 
 <p class="eyebrow">7 December 2026</p>
@@ -16,9 +16,9 @@
 
 <h2>Are reports and specs encrypted, and where do they live?</h2>
 <p>
-	Plan text lives in a Postgres database hosted by Supabase. The connection to that database uses TLS. Supabase encrypts the disks it stores the database on. Mint does not encrypt each report or spec with a key that only your workspace holds. The text is ordinary database text, so someone with the database service role can read it.
+	Plan text lives in a Postgres database hosted by Supabase. The connection to that database uses TLS. Supabase encrypts the disks it stores the database on. Sympol does not encrypt each report or spec with a key that only your workspace holds. The text is ordinary database text, so someone with the database service role can read it.
 </p>
-<p>The app does not record a cloud region in code. The database is the Supabase project Mint is configured with.</p>
+<p>The app does not record a cloud region in code. The database is the Supabase project this app is configured with.</p>
 
 <h2>Who can open the data?</h2>
 <ul>
@@ -29,7 +29,7 @@
 
 <h2>How long do backups keep a deleted project?</h2>
 <p>
-	Deleting a project removes it from the live database. This app does not keep a second copy, and it does not offer an export of the whole workspace. Supabase keeps its own backups of the database. How long those backups last is Supabase’s retention for this project. Mint does not publish a restore button.
+	Deleting a project removes it from the live database. This app does not keep a second copy, and it does not offer an export of the whole workspace. Supabase keeps its own backups of the database. How long those backups last is Supabase’s retention for this project. Sympol does not publish a restore button.
 </p>
 
 <h2>Are request bodies saved in logs?</h2>
@@ -41,7 +41,7 @@
 <ul>
 	<li><strong>Vercel</strong> hosts the site and the API.</li>
 	<li><strong>Supabase</strong> hosts the database and the accounts.</li>
-	<li><strong>Stripe</strong> handles card payment for the Mint plan. Mint stores the Stripe customer id and subscription id, not the card number.</li>
+	<li><strong>Stripe</strong> handles card payment for the Sympol plan. Sympol stores the Stripe customer id and subscription id, not the card number.</li>
 	<li><strong>Resend</strong> sends invite and notification email. It receives the address and the message.</li>
 </ul>
 <p>There is no separate error tracker or analytics product in this app.</p>

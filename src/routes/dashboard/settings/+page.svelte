@@ -2,11 +2,54 @@
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import Form from '#lib/components/Form.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
-	import { role as roleOption } from '#lib/constants.ts';
+	import WorkspaceMark from '#lib/components/WorkspaceMark.svelte';
+	import { AVATAR_MAX_BYTES, AVATAR_TYPES, role as roleOption } from '#lib/constants.ts';
+	import { WORKSPACE_ICONS } from '#lib/workspace-marks.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let leaving = $state(false);
+	let chosen = $state('letters');
+	let preview = $state<string | null>(null);
+	let logoError = $state('');
+	let logoArmed = false;
+
+	const hasPicture = $derived(Boolean(data.workspace.logo?.startsWith('https://')));
+	const shown = $derived(preview ?? (chosen === 'letters' ? null : chosen === 'keep' ? data.workspace.logo : `icon:${chosen}`));
+
+	$effect(() => {
+		const logo = data.workspace.logo;
+		chosen = !logo ? 'letters' : logo.startsWith('icon:') ? logo.slice(5) : 'keep';
+		preview = null;
+		logoError = '';
+	});
+
+	$effect(() => {
+		const current = chosen;
+		if (!logoArmed) {
+			logoArmed = true;
+			return;
+		}
+		preview = null;
+		void current;
+		const input = document.getElementById('workspace-logo');
+		if (input instanceof HTMLInputElement) input.value = '';
+	});
+
+	function onLogoChange(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		logoError = '';
+		if (!file) return;
+		if (!(AVATAR_TYPES as readonly string[]).includes(file.type)) logoError = 'Choose a PNG, JPG, WebP or GIF image.';
+		else if (file.size > AVATAR_MAX_BYTES) logoError = 'Choose an image smaller than 2 MB.';
+		if (logoError) {
+			input.value = '';
+			preview = null;
+			return;
+		}
+		preview = URL.createObjectURL(file);
+	}
 </script>
 
 <svelte:head>
@@ -87,6 +130,68 @@
 		</div>
 	</section>
 
+	<section class="panel" id="workspace-icon">
+		<header class="panel-header"><h2 class="panel-title">Workspace icon</h2></header>
+		<div class="panel-body">
+			{#if !data.logoReady}
+				<p class="notice notice-warn mb-5">
+					Apply <code class="mono">20261210120000_workspace_logo.sql</code> in the Supabase SQL editor to save an icon or logo.
+				</p>
+			{/if}
+			<Form action="?/logo" enctype="multipart/form-data" reset={false}>
+				{#snippet children({ pending, errors })}
+					<div class="flex flex-wrap items-start gap-6">
+						<WorkspaceMark name={data.workspace.name} mark={shown} size={72} />
+						<div class="min-w-0 flex-1">
+							<p class="mb-3 text-sm text-muted">Letters, a built-in icon, or your own logo.</p>
+							<div class="grid grid-cols-3 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Workspace icon">
+								<label class="icon-choice" class:selected={chosen === 'letters'}>
+									<input type="radio" name="icon" value="letters" bind:group={chosen} disabled={!data.isOwner} />
+									<WorkspaceMark name={data.workspace.name} size={28} />
+									<span>Letters</span>
+								</label>
+								{#each WORKSPACE_ICONS as icon (icon.id)}
+									<label class="icon-choice" class:selected={chosen === icon.id}>
+										<input type="radio" name="icon" value={icon.id} bind:group={chosen} disabled={!data.isOwner} />
+										<WorkspaceMark name={data.workspace.name} mark="icon:{icon.id}" size={28} />
+										<span>{icon.label}</span>
+									</label>
+								{/each}
+								{#if hasPicture}
+									<label class="icon-choice" class:selected={chosen === 'keep'}>
+										<input type="radio" name="icon" value="keep" bind:group={chosen} disabled={!data.isOwner} />
+										<WorkspaceMark name={data.workspace.name} mark={data.workspace.logo} size={28} />
+										<span>Logo</span>
+									</label>
+								{/if}
+							</div>
+							<label class="label mt-5" for="workspace-logo">Logo</label>
+							<input
+								id="workspace-logo"
+								name="logo"
+								type="file"
+								accept={AVATAR_TYPES.join(',')}
+								class="block w-full text-[0.95rem] text-muted file:mr-4 file:min-h-11 file:cursor-pointer file:rounded-block file:border-0 file:bg-surface-2 file:px-5 file:font-semibold file:text-fg hover:file:bg-surface-3"
+								disabled={!data.isOwner || !data.logoReady}
+								onchange={onLogoChange}
+							/>
+							<p class={logoError || errors.logo ? 'field-error' : 'hint'}>
+								{logoError || errors.logo || 'PNG, JPG, WebP or GIF. 2 MB at most. A logo replaces the icon.'}
+							</p>
+							{#if data.isOwner}
+								<button type="submit" class="btn btn-primary mt-4" disabled={pending || !data.logoReady}>
+									{pending ? 'Saving…' : 'Save icon'}
+								</button>
+							{:else}
+								<p class="hint mt-4">Only owners can change the workspace icon.</p>
+							{/if}
+						</div>
+					</div>
+				{/snippet}
+			</Form>
+		</div>
+	</section>
+
 	<section class="panel" id="new-workspace">
 		<header class="panel-header"><h2 class="panel-title">Create another workspace</h2></header>
 		<div class="panel-body">
@@ -139,3 +244,29 @@
 	confirmLabel="Leave workspace"
 	note="Nothing is deleted."
 />
+
+<style>
+	.icon-choice {
+		position: relative;
+		display: grid;
+		justify-items: center;
+		gap: 6px;
+		padding: 10px 6px;
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		color: var(--fg-muted);
+		font-size: 12px;
+		cursor: pointer;
+	}
+	.icon-choice input {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+	}
+	.icon-choice.selected {
+		border-color: var(--accent);
+		color: var(--fg);
+	}
+</style>

@@ -56,7 +56,7 @@
 	const faqs = [
 		{
 			q: 'Who is this for?',
-			a: 'People who build with AI coding agents. You plan and decide. Your agents build, test and ship, and Mint keeps the record so nothing gets lost between sessions.'
+			a: 'People who build with AI coding agents. You plan and decide. Your agents build, test and ship, and Sympol keeps the record so nothing gets lost between sessions.'
 		},
 		{
 			q: 'Which agents work with it?',
@@ -64,11 +64,11 @@
 		},
 		{
 			q: 'What does the agent do, and what do I do?',
-			a: 'The agent proposes plans, claims work, posts notes and checks, proposes extra scope and records releases. You can approve, accept, and drop in the app, or tell the agent to mark those for you. Mint stores who did it and when.'
+			a: 'The agent proposes plans, claims work, posts notes and checks, proposes extra scope and records releases. You can approve, accept, and drop in the app, or tell the agent to mark those for you. Sympol stores who did it and when.'
 		},
 		{
 			q: 'What do I get for $5?',
-			a: `Mint is $5 a month. It removes the project and work limits and gives your agents ${PLANS.mint.apiPerMinute} requests a minute and ${formatLimit(PLANS.mint.apiWritesPerMonth)} writes a month per project.`
+			a: `Sympol is $5 a month. It removes the project and work limits and gives your agents ${PLANS.mint.apiPerMinute} requests a minute and ${formatLimit(PLANS.mint.apiWritesPerMonth)} writes a month per project.`
 		},
 		{
 			q: 'Can I start without a card?',
@@ -111,16 +111,16 @@
 		const email = String(body.get('email') ?? '').trim();
 		const message = String(body.get('message') ?? '').trim();
 		const text = `Name: ${name}\nEmail: ${email}\n\n${message}`;
-		window.location.href = `mailto:${CONTACT}?subject=${encodeURIComponent('MintMVP Console')}&body=${encodeURIComponent(text)}`;
+		window.location.href = `mailto:${CONTACT}?subject=${encodeURIComponent('Sympol')}&body=${encodeURIComponent(text)}`;
 		sent = true;
 	}
 </script>
 
 <svelte:head>
-	<title>MintMVP Console</title>
+	<title>Sympol</title>
 	<meta
 		name="description"
-		content="Your AI agents build. You decide. Mint Console keeps the approved plan, the claims, the checks and the releases. Free to start. $5 a month for more."
+		content="Your AI agents build. You decide. Sympol keeps the approved plan, the claims, the checks and the releases. Free to start. $5 a month for more."
 	/>
 </svelte:head>
 
@@ -128,8 +128,8 @@
 	<header class="nav-bar">
 		<div class="shell nav">
 			<a href="#top" class="brand">
-				<img src="/logo-64.png" alt="" width="32" height="32" class="size-8 rounded-[9px]" />
-				<span>Console</span>
+				<img src="/Sympol-logo.png" alt="" width="32" height="32" class="size-8 rounded-[9px]" />
+				<span class="brand-word text-lg">sympol<span>.</span></span>
 			</a>
 			<nav aria-label="Page">
 				<a href="#features">Features</a>
@@ -150,7 +150,7 @@
 				<p class="eyebrow">For people who build with AI agents</p>
 				<h1>Your agents build. You decide.</h1>
 				<p class="lead">
-					Mint keeps the approved plan, who is on it, what failed and what shipped. Your agent runs the loop
+					Sympol keeps the approved plan, who is on it, what failed and what shipped. Your agent runs the loop
 					through the API. You get three lists: what needs you, what is moving, and why anything slipped.
 				</p>
 				<div class="hero-actions">
@@ -264,7 +264,7 @@
 						{/each}
 					</ul>
 					<a href={data.signedIn ? '/dashboard/billing' : '/auth?mode=signup'} class="btn btn-primary btn-block">
-						Get Mint
+						Get Sympol
 					</a>
 				</article>
 			</div>

@@ -10,7 +10,7 @@
 	const next = $derived(addDays(schedule.weekStart, 7));
 </script>
 
-<section class="roadmap" aria-labelledby="roadmap-title">
+<section id="roadmap" class="roadmap" aria-labelledby="roadmap-title">
 	<div class="head">
 		<div>
 			<p class="eyebrow">The plan at a glance</p>

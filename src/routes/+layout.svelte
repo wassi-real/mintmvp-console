@@ -7,10 +7,10 @@
 </script>
 
 <svelte:head>
-	<title>MintMVP Console</title>
+	<title>Sympol</title>
 	<meta
 		name="description"
-		content="MintMVP Console: one workspace for projects, tasks, delivery and operations."
+		content="Sympol: one workspace for the plan, the decisions, and the work."
 	/>
 </svelte:head>
 

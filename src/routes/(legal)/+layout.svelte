@@ -6,8 +6,8 @@
 	<header class="bar">
 		<div class="bar-inner">
 			<a href="/" class="brand">
-				<img src="/logo-64.png" alt="" width="32" height="32" />
-				<span>Console</span>
+				<img src="/Sympol-logo.png" alt="" width="32" height="32" class="size-8 rounded-[9px]" />
+				<span class="brand-word text-lg">sympol<span>.</span></span>
 			</a>
 			<nav aria-label="Policies">
 				<a href="/trust">Trust</a>

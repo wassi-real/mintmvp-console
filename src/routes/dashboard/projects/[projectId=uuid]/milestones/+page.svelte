@@ -5,6 +5,8 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import RecordDialog from '#lib/components/RecordDialog.svelte';
 	import Time from '#lib/components/Time.svelte';
+	import { page } from '$app/state';
+	import { tick } from 'svelte';
 	import { milestonePhase, milestonePriority } from '#lib/constants.ts';
 	import { formatDate } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -13,6 +15,19 @@
 	let creating = $state(false);
 	let editing = $state<(typeof data.milestones)[number] | null>(null);
 	let editOpen = $state(false);
+	let focused = $state('');
+
+	$effect(() => {
+		const openId = page.url.searchParams.get('open');
+		if (!openId || focused === openId) return;
+		focused = openId;
+		void tick().then(() => document.getElementById(openId)?.scrollIntoView({ block: 'center' }));
+		if (!data.canEdit) return;
+		const milestone = data.milestones.find((item) => item.id === openId);
+		if (!milestone) return;
+		editing = milestone;
+		editOpen = true;
+	});
 
 	const base = $derived(`/dashboard/projects/${data.project.id}`);
 </script>
@@ -50,7 +65,7 @@
 {:else}
 	<div class="list">
 		{#each data.milestones as milestone (milestone.id)}
-			<div class="list-row">
+			<div class="list-row" id={milestone.id}>
 				<button
 					type="button"
 					class="min-w-0 flex-1 text-left"

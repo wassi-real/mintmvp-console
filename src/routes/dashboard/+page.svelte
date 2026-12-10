@@ -1,201 +1,352 @@
 <script lang="ts">
+	import Calendar from '@lucide/svelte/icons/calendar';
+	import Check from '@lucide/svelte/icons/check';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import Plus from '@lucide/svelte/icons/plus';
-	import HeroOrb from '#lib/components/HeroOrb.svelte';
-	import Badge from '#lib/components/Badge.svelte';
-	import ProjectOrb from '#lib/components/ProjectOrb.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
-	import NeedsYou from '#lib/components/NeedsYou.svelte';
+	import TrendingDown from '@lucide/svelte/icons/trending-down';
+	import TrendingUp from '@lucide/svelte/icons/trending-up';
+	import { invalidateAll } from '$app/navigation';
+	import Dialog from '#lib/components/Dialog.svelte';
+	import Form from '#lib/components/Form.svelte';
 	import Time from '#lib/components/Time.svelte';
 	import { projectStatus } from '#lib/constants.ts';
+	import { initials } from '#lib/format.ts';
 	import type { PageProps } from './$types';
+	import './overview.css';
 
 	let { data }: PageProps = $props();
 
-	const firstName = $derived(data.me.name.split(' ')[0]);
-	const movingTotal = $derived(data.projects.reduce((sum, project) => sum + project.moving, 0));
-	const stamp = new Date().toLocaleDateString('en-US', {
-		weekday: 'long',
-		month: 'long',
-		day: 'numeric'
-	});
-	const orbs = ['var(--info)', 'var(--ok)', 'var(--warn)'];
+	const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+	const covers = [
+		{ light: '/brand/orbit-cover.svg', dark: '/brand/orbit-cover-dark.svg' },
+		{ light: '/brand/fieldwork-cover.svg', dark: '/brand/fieldwork-cover-dark.svg' }
+	];
+	const kinds = {
+		approve: 'Work approval',
+		decide: 'Scope decision',
+		accept: 'Result approval',
+		stale: 'Waiting to be picked up'
+	};
+
+	const now = new Date();
+	const stamp = now
+		.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+		.toUpperCase();
+	const hello = now.getHours() < 12 ? 'Good morning' : now.getHours() < 17 ? 'Good afternoon' : 'Good evening';
+	const firstName = $derived(data.me.name.split(' ')[0] || data.me.name);
+	const shown = $derived(data.projects.slice(0, 2));
+	const latest = $derived(data.activity[0] ?? null);
+	let showAll = $state(false);
+	const visibleNeeds = $derived(showAll ? data.needs : data.needs.slice(0, 4));
+	const batch = $derived(
+		data.needs.filter((card) => card.kind === 'approve' || card.kind === 'accept' || (card.kind === 'decide' && card.decisionId))
+	);
+	const taskProject = $derived(data.projects.find((project) => project.moving > 0) ?? data.projects[0] ?? null);
+	const peak = $derived(Math.max(1, ...data.week.bars));
+
+	let batchOpen = $state(false);
+	let batching = $state(false);
+	let batchError = $state('');
+
+	function dueLabel(value: string | null): string {
+		const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? '');
+		if (!match) return 'No date yet';
+		const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+		return `${months[Number(match[2]) - 1]} ${Number(match[3])}`;
+	}
+
+	function people(project: (typeof data.projects)[number]): string[] {
+		return project.people.length ? project.people : [data.me.name];
+	}
+
+	function growth(): string {
+		if (data.week.delta > 0) return `${data.week.delta} more than last week`;
+		if (data.week.delta < 0) return `${Math.abs(data.week.delta)} fewer than last week`;
+		return 'Same as last week';
+	}
+
+	async function approveAll() {
+		batching = true;
+		batchError = '';
+		for (const card of batch) {
+			const body = new FormData();
+			const action = card.kind === 'accept' ? 'accept' : card.kind === 'decide' ? 'decide' : 'approve';
+			if (action === 'decide') {
+				body.set('decision', card.decisionId ?? '');
+				body.set('status', 'approved');
+			} else {
+				body.set('id', card.workId);
+			}
+			const response = await fetch(`/dashboard/projects/${card.projectId}?/${action}`, {
+				method: 'POST',
+				headers: { accept: 'application/json', 'x-sveltekit-action': 'true' },
+				body
+			});
+			const payload = (await response.json().catch(() => null)) as { type?: string; data?: { message?: string } } | null;
+			if (!response.ok || payload?.type === 'failure' || payload?.type === 'error') {
+				batchError = payload?.data?.message || `Could not approve “${card.title}”.`;
+				batching = false;
+				await invalidateAll();
+				return;
+			}
+		}
+		batching = false;
+		batchOpen = false;
+		await invalidateAll();
+	}
 </script>
 
 <svelte:head>
-	<title>Today · {data.workspace.name}</title>
+	<title>Overview · {data.workspace.name}</title>
 </svelte:head>
 
-<header class="mb-6 flex flex-wrap items-end justify-between gap-4">
-	<div>
-		<p class="eyebrow">{stamp}</p>
-		<h1 class="mt-2 text-3xl font-semibold tracking-tight">Hello, {firstName}.</h1>
-		<p class="mt-1 text-base text-muted">One thing at a time. You decide. Agents do the rest.</p>
-	</div>
-	{#if data.canEdit}
-		<a href="/dashboard/projects?new=1" class="btn btn-primary"><Plus size={18} /> New project</a>
-	{/if}
-</header>
-
-<section class="mb-8 grid items-stretch gap-4 lg:grid-cols-[1.5fr_0.9fr]">
-	<div class="overview-hero">
-		<p class="eyebrow">Today</p>
-		<h2 class="mt-3 max-w-sm text-2xl font-semibold tracking-tight">
-			{#if data.needs.length === 0}
-				Nothing is waiting on you.
-			{:else if data.needs.length === 1}
-				One thing needs you.
-			{:else}
-				{data.needs.length} things need you.
-			{/if}
-		</h2>
-		<p class="mt-2 max-w-sm text-muted">
-			{#if data.needs.length === 0}
-				Your agents can keep going. Open a project when you want to see the work.
-			{:else}
-				Approve a plan, decide extra scope, or accept a result. Then you are done.
-			{/if}
-		</p>
-		{#if data.needs[0]}
-			<a class="btn mt-5" href="/dashboard/projects/{data.needs[0].projectId}">Open it</a>
-		{:else if data.projects[0]}
-			<a class="btn mt-5" href="/dashboard/projects/{data.projects[0].id}">Open a project</a>
-		{/if}
-		<div class="orb-slot" aria-hidden="true">
-			<HeroOrb />
-		</div>
-	</div>
-
-	<div class="tile flex flex-col justify-between p-6">
+<div class="overview">
+	<header class="page-header">
 		<div>
-			<p class="text-sm font-semibold text-muted">Right now</p>
-			<p class="mt-3 text-5xl font-semibold tracking-tight tabular-nums">{data.needs.length}</p>
-			<p class="mt-1 text-muted">need you</p>
+			<p class="eyebrow">{stamp}</p>
+			<h1>A little clarity. A lot of momentum.</h1>
+			<p class="page-subtitle">{hello}, {firstName}. Let’s make room for your best work.</p>
 		</div>
-		<p class="mt-6 text-sm text-muted">
-			<strong class="text-fg tabular-nums">{movingTotal}</strong> moving across your projects.
-		</p>
-		<div class="mt-4 flex gap-1.5" aria-hidden="true">
-			{#each orbs as color, i (color)}
-				<span class="sphere" style="--orb: {color}; width: {i === 1 ? '1.35rem' : '1rem'}"></span>
-			{/each}
-		</div>
-	</div>
-</section>
-
-{#if data.projects.length === 0}
-	<EmptyState
-		title="Create your first project"
-		message="A project is one product. You approve plans, your agents do the work, and Mint keeps the record."
-	>
 		{#if data.canEdit}
-			<a href="/dashboard/projects?new=1" class="btn btn-primary btn-lg">
-				<Plus size={20} /> New project
-			</a>
-		{:else}
-			<p class="text-muted">Ask a workspace owner to add a project.</p>
+			<div class="header-actions">
+				{#if taskProject}
+					<a class="ov-button primary" href="/dashboard/projects/{taskProject.id}/work?new=1">
+						<Plus size={16} /> New task
+					</a>
+				{:else}
+					<a class="ov-button primary" href="/dashboard/projects?new=1"><Plus size={16} /> New project</a>
+				{/if}
+			</div>
 		{/if}
-	</EmptyState>
-{:else}
-	{#if !data.workReady}
-		<p class="notice notice-warn mb-8">
-			The work loop is not in the database yet. Apply the migration
-			<code class="mono">20261125120000_work_loop_and_api_limits.sql</code> in the Supabase SQL editor, then refresh.
-		</p>
-	{/if}
+	</header>
 
-	<div class="grid items-start gap-8 xl:grid-cols-[1.2fr_0.8fr]">
-		<section>
-			<h2 class="mb-3 text-lg font-semibold">Needs you <span class="text-muted">{data.needs.length}</span></h2>
-			{#if data.needs.length === 0}
-				<p class="tile p-5 text-muted">Nothing needs you. Agents can keep going.</p>
+	<div class="dashboard-top">
+		<section class="focus-hero" aria-labelledby="hero-title">
+			<p class="eyebrow"><CircleCheck size={13} /> Ready for your go-ahead</p>
+			<h2 id="hero-title">A few decisions.<br />A little momentum.</h2>
+			<p>
+				{#if data.needs.length === 0}
+					No approvals are waiting.<br />Your team has the go-ahead.
+				{:else if data.needs.length === 1}
+					1 request is waiting for your approval.<br />A little direction goes a long way.
+				{:else}
+					{data.needs.length} requests are waiting for your approval.<br />A little direction goes a long way.
+				{/if}
+			</p>
+			<a class="ov-button" href="#for-you"><CircleCheck size={14} /> Review approvals</a>
+			<img
+				class="hero-art"
+				src="/brand/sympol-sculpture.svg"
+				alt="An abstract sculptural loop, a symbol of momentum"
+			/>
+			<span class="hero-caption">SMALL STEPS, GOOD THINGS.</span>
+		</section>
+
+		<section class="week-card" aria-labelledby="week-title">
+			<div class="card-heading">
+				<h2 id="week-title">Your momentum</h2>
+				<span class="subtle-chip">This week</span>
+			</div>
+			<div class="week-number">
+				<strong>{data.week.total}</strong>
+				<span>tasks completed</span>
+			</div>
+			<div class="week-growth">
+				{#if data.week.delta < 0}
+					<TrendingDown size={12} />
+				{:else}
+					<TrendingUp size={12} />
+				{/if}
+				{growth()}
+			</div>
+			<div class="week-chart" role="img" aria-label="{data.week.total} tasks completed this week">
+				{#each days as day, index (index)}
+					<div class="chart-day" class:current={index === data.week.today}>
+						<div class="chart-track">
+							<div
+								class="chart-bar"
+								class:current={index === data.week.today}
+								class:completed={index !== data.week.today && data.week.bars[index] > 0}
+								style="height: {data.week.bars[index] === 0 ? 12 : Math.max(28, Math.round((data.week.bars[index] / peak) * 100))}%"
+							></div>
+						</div>
+						<span>{day}</span>
+					</div>
+				{/each}
+			</div>
+		</section>
+	</div>
+
+	<div class="dashboard-bottom">
+		<section class="ap-dashboard" id="for-you" aria-labelledby="ap-dashboard-title">
+			<div class="section-heading">
+				<h2 id="ap-dashboard-title">For you <span class="section-count">{data.needs.length}</span></h2>
+				<a class="text-button" href="/dashboard/notifications">View approvals <ChevronRight size={14} /></a>
+			</div>
+			<div class="ap-card">
+				<div class="ap-card-toolbar">
+					<div class="ap-queue-heading">
+						<CircleCheck size={19} />
+						<div>
+							<strong>Awaiting approval</strong>
+							<small>Your next decisions</small>
+						</div>
+					</div>
+					{#if data.canEdit && batch.length}
+						<button type="button" class="ov-button primary small" onclick={() => (batchOpen = true)}>
+							<CircleCheck size={15} /> Approve all ({batch.length})
+						</button>
+					{/if}
+				</div>
+				{#if visibleNeeds.length === 0}
+					<div class="ap-empty">
+						<div class="ap-empty-icon"><CircleCheck size={23} /></div>
+						<h3>You’re all caught up.</h3>
+						<p>No requests are waiting for your approval.</p>
+					</div>
+				{:else}
+					<div>
+						{#each visibleNeeds as card (card.kind + card.workId + (card.decisionId ?? ''))}
+							<article class="ap-row">
+								<span class="ap-avatar" aria-hidden="true">{initials(data.projectNames[card.projectId] ?? 'Project')}</span>
+								<a class="ap-request" href="/dashboard/projects/{card.projectId}/work/{card.workId}">
+									<span class="ap-row-top">
+										<span class="ap-kind">{kinds[card.kind]}</span>
+										<span class="ap-due">{card.kind === 'stale' ? 'Nobody has picked it up' : 'Ready for review'}</span>
+									</span>
+									<strong class="ap-title">{card.title}</strong>
+									<span class="ap-meta">{data.projectNames[card.projectId] ?? 'Project'}</span>
+								</a>
+								{#if data.canEdit}
+									<div class="ap-actions">
+										{#if card.kind === 'approve'}
+											<Form action="/dashboard/projects/{card.projectId}?/approve">
+												{#snippet children({ pending })}
+													<input type="hidden" name="id" value={card.workId} />
+													<button type="submit" class="ov-button ap-approve" disabled={pending}>
+														<Check size={14} /> Approve
+													</button>
+												{/snippet}
+											</Form>
+										{:else if card.kind === 'accept'}
+											<Form action="/dashboard/projects/{card.projectId}?/accept">
+												{#snippet children({ pending })}
+													<input type="hidden" name="id" value={card.workId} />
+													<button type="submit" class="ov-button ap-approve" disabled={pending}>
+														<Check size={14} /> Approve
+													</button>
+												{/snippet}
+											</Form>
+										{:else if card.kind === 'decide' && card.decisionId}
+											<Form action="/dashboard/projects/{card.projectId}?/decide">
+												{#snippet children({ pending })}
+													<input type="hidden" name="decision" value={card.decisionId} />
+													<button type="submit" class="ov-button ap-approve" name="status" value="approved" disabled={pending}>
+														<Check size={14} /> Approve
+													</button>
+												{/snippet}
+											</Form>
+										{:else}
+											<a class="ov-button small" href="/dashboard/projects/{card.projectId}/work/{card.workId}">Open</a>
+										{/if}
+									</div>
+								{/if}
+							</article>
+						{/each}
+					</div>
+				{/if}
+				{#if !showAll && data.needs.length > 4}
+					<div class="ap-card-footer">
+						<span>Showing 4 of {data.needs.length} requests</span>
+						<button type="button" class="text-button" onclick={() => (showAll = true)}>
+							View all {data.needs.length}
+						</button>
+					</div>
+				{/if}
+			</div>
+		</section>
+
+		<section aria-labelledby="projects-title">
+			<div class="section-heading">
+				<h2 id="projects-title">Projects in motion</h2>
+				<a class="text-button" href="/dashboard/projects">
+					View all <ChevronRight size={14} />
+				</a>
+			</div>
+			{#if shown.length === 0}
+				<p class="empty-projects">
+					No projects yet.
+					{#if data.canEdit}<a href="/dashboard/projects?new=1">Create one</a> to give the work a home.{/if}
+				</p>
 			{:else}
-				<NeedsYou cards={data.needs} canEdit={data.canEdit} projectNames={data.projectNames} />
+				{#each shown as project, index (project.id)}
+					{@const art = covers[index % covers.length]}
+					{@const percent = project.total === 0 ? 0 : Math.round((project.done / project.total) * 100)}
+					<a class="project-preview" href="/dashboard/projects/{project.id}">
+						<span class="preview-art">
+							<img class="cover-light" src={art.light} alt="" />
+							<img class="cover-dark" src={art.dark} alt="" />
+						</span>
+						<span class="preview-content">
+							<span class="preview-label">{projectStatus(project.status).label}</span>
+							<span class="preview-title">{project.name}</span>
+							<span class="progress-label">
+								<span>{project.done} of {project.total} tasks</span>
+								<span>{percent}%</span>
+							</span>
+							<span class="progress-track">
+								<span class="progress-fill" style="width: {percent}%"></span>
+							</span>
+							<span class="preview-bottom">
+								<span class="avatar-stack">
+									{#each people(project) as name, person (name)}
+										<span class="ov-avatar {person === 1 ? 'b' : person === 2 ? 'c' : ''}">{initials(name)}</span>
+									{/each}
+								</span>
+								<span class="preview-due"><Calendar size={12} /> {dueLabel(project.target_date)}</span>
+							</span>
+						</span>
+					</a>
+				{/each}
 			{/if}
 		</section>
-
-		<section>
-			<div class="mb-3 flex items-baseline justify-between gap-3">
-				<h2 class="text-lg font-semibold">Projects</h2>
-				<a class="link text-sm" href="/dashboard/projects">View all</a>
-			</div>
-			<div class="grid gap-3">
-				{#each data.projects as project (project.id)}
-					<a href="/dashboard/projects/{project.id}" class="tile flex items-center gap-4 p-4">
-						<ProjectOrb style={project.orb.style} color={project.orb.color} size={44} />
-						<span class="min-w-0 flex-1">
-							<span class="block truncate font-semibold">{project.name}</span>
-							<span class="mt-0.5 block truncate text-sm text-muted">
-								{project.needs} need you · {project.moving} moving
-							</span>
-						</span>
-						<Badge option={projectStatus(project.status)} />
-					</a>
-				{/each}
-			</div>
-		</section>
 	</div>
 
-	<section class="mt-8">
-		<h2 class="mb-3 text-lg font-semibold">Recent history</h2>
-		{#if data.activity.length === 0}
-			<p class="text-muted">Changes from you and your agents show up here.</p>
-		{:else}
-			<div class="list">
-				{#each data.activity as entry (entry.id)}
-					<a href="/dashboard/projects/{entry.project_id}/activity" class="list-row">
-						<span class="min-w-0 flex-1">
-							<span class="line-clamp-1 font-medium">{entry.action}</span>
-							<span class="block truncate text-sm text-muted">
-								{entry.actor} · {data.projectNames[entry.project_id]} · <Time value={entry.created_at} relative />
-							</span>
-						</span>
-					</a>
-				{/each}
-			</div>
-		{/if}
-	</section>
-{/if}
+	<footer class="activity-strip">
+		<div class="activity-copy">
+			{#if latest}
+				<span class="ov-avatar">{initials(latest.actor || 'Someone')}</span>
+				<span>
+					<strong>{(latest.actor || 'Someone').split(' ')[0]}</strong>
+					<a href="/dashboard/projects/{latest.project_id}/activity">{latest.action}</a>
+					<span> · <Time value={latest.created_at} relative /></span>
+				</span>
+			{:else}
+				<span>Quiet for now. New activity will show up here.</span>
+			{/if}
+		</div>
+		<span class="quiet-brand"><span class="brand-word">sympol<span>.</span></span> A little space for good work.</span>
+	</footer>
+</div>
 
-<style>
-	.overview-hero {
-		position: relative;
-		overflow: hidden;
-		min-height: 15rem;
-		padding: 1.5rem min(15rem, 44%) 1.5rem 1.5rem;
-		border: 1px solid var(--line);
-		border-radius: var(--r-xl);
-		background:
-			radial-gradient(circle at 84% 50%, color-mix(in srgb, #4c1d78 22%, transparent), transparent 46%),
-			var(--surface);
-	}
-	.orb-slot {
-		position: absolute;
-		top: 50%;
-		right: -0.25rem;
-		width: min(14rem, 46%);
-		height: min(14rem, 100%);
-		transform: translateY(-50%);
-		border: 0;
-		outline: none;
-		background: transparent;
-		box-shadow: none;
-		pointer-events: none;
-	}
-	.sphere {
-		display: block;
-		border-radius: 999px;
-		background: radial-gradient(circle at 32% 30%, #fff 0%, var(--orb) 42%, color-mix(in srgb, var(--orb) 55%, #000) 100%);
-		box-shadow: inset -6px -8px 12px rgb(0 0 0 / 0.18);
-	}
-	@media (max-width: 720px) {
-		.overview-hero {
-			padding-right: 1.5rem;
-		}
-		.orb-slot {
-			right: 0;
-			width: 7.5rem;
-			height: 7.5rem;
-			opacity: 0.55;
-		}
-	}
-</style>
+<Dialog bind:open={batchOpen} title="Approve {batch.length} {batch.length === 1 ? 'request' : 'requests'}?">
+	<p class="text-muted">These get your go-ahead. You can still open any of them first.</p>
+	<ul class="mt-4 grid gap-3">
+		{#each batch as card (card.kind + card.workId + (card.decisionId ?? ''))}
+			<li>
+				<strong class="block">{card.title}</strong>
+				<span class="text-sm text-muted">{data.projectNames[card.projectId] ?? 'Project'} · {kinds[card.kind]}</span>
+			</li>
+		{/each}
+	</ul>
+	{#if batchError}
+		<p class="notice notice-bad mt-4" role="alert">{batchError}</p>
+	{/if}
+	<div class="mt-6 flex flex-wrap justify-end gap-2">
+		<button type="button" class="btn" onclick={() => (batchOpen = false)} disabled={batching}>Keep reviewing</button>
+		<button type="button" class="btn btn-primary" onclick={approveAll} disabled={batching || batch.length === 0}>
+			{batching ? 'Approving…' : `Approve ${batch.length}`}
+		</button>
+	</div>
+</Dialog>

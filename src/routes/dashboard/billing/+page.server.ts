@@ -58,7 +58,7 @@ export const actions: Actions = {
 						unit_amount: 500,
 						recurring: { interval: 'month' },
 						product_data: {
-							name: 'Mint Console',
+							name: 'Sympol',
 							description: 'Unlimited projects and work, and more room for your agents on the API.'
 						}
 					}

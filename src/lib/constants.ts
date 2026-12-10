@@ -304,7 +304,7 @@ export const REFERRAL_SOURCES: readonly Option[] = [
 	{ value: 'youtube', label: 'YouTube' },
 	{ value: 'github', label: 'GitHub' },
 	{ value: 'friend', label: 'A friend or colleague' },
-	{ value: 'mintmvp', label: 'I work with MintMVP' },
+	{ value: 'mintmvp', label: 'I work with Sympol' },
 	{ value: 'other', label: 'Somewhere else' }
 ];
 

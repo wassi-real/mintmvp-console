@@ -17,10 +17,10 @@
 	<a
 		href="/"
 		class="flex animate-fade items-center gap-3.5 no-underline"
-		aria-label="MintMVP Console home"
+		aria-label="Sympol home"
 	>
-		<img src="/logo-64.png" alt="" width="48" height="48" class="size-12 rounded-block" />
-		<span class="text-xl font-bold tracking-tight">MintMVP Console</span>
+		<img src="/Sympol-logo.png" alt="" width="48" height="48" class="size-12 rounded-[14px]" />
+		<span class="brand-word text-xl">sympol<span>.</span></span>
 	</a>
 
 	<div

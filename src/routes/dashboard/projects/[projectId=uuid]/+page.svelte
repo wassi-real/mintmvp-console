@@ -22,7 +22,7 @@
 </script>
 
 <svelte:head>
-	<title>Today · {data.project.name}</title>
+	<title>Overview · {data.project.name}</title>
 </svelte:head>
 
 <header class="mb-8 flex flex-wrap items-start justify-between gap-5">
@@ -35,7 +35,7 @@
 				</a>
 			{/each}
 		</div>
-		<h1 class="mt-3 text-3xl font-semibold tracking-tight">Today</h1>
+		<h1 class="mt-3 text-3xl font-medium tracking-tight">Overview</h1>
 		<p class="mt-2 max-w-2xl text-base text-muted">
 			A report captures the ask. A spec makes it clear. A milestone is an outcome. A task is the work. The roadmap below is drawn from the dates.
 		</p>

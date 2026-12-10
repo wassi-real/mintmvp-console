@@ -19,7 +19,7 @@
 </script>
 
 <svelte:head>
-	<title>Confirm your email · MintMVP Console</title>
+	<title>Confirm your email · Sympol</title>
 </svelte:head>
 
 <AuthShell title="Confirm your email address">
@@ -52,7 +52,7 @@
 	{/if}
 
 	<ol class="mt-7 grid gap-2.5 rounded-block-lg bg-surface-2 p-5 text-[0.95rem] text-muted">
-		<li>1. Look for an email from MintMVP Console. It can take a minute to arrive.</li>
+		<li>1. Look for an email from Sympol. It can take a minute to arrive.</li>
 		<li>2. Not there? Check your spam or promotions folder.</li>
 		<li>3. Press the button in the email, then come back here.</li>
 	</ol>

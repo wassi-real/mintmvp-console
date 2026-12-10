@@ -8,7 +8,7 @@
 </script>
 
 <svelte:head>
-	<title>Reset password · MintMVP Console</title>
+	<title>Reset password · Sympol</title>
 </svelte:head>
 
 <AuthShell

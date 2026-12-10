@@ -24,7 +24,7 @@ export const PLANS = {
 		apiWritesPerMonth: 1000
 	},
 	mint: {
-		name: 'Mint',
+		name: 'Sympol',
 		price: 5,
 		projects: null,
 		workPerMonth: null,

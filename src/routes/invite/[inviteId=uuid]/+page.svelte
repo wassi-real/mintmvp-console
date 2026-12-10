@@ -5,7 +5,7 @@
 </script>
 
 <svelte:head>
-	<title>Invitation · MintMVP Console</title>
+	<title>Invitation · Sympol</title>
 </svelte:head>
 
 <main class="flex min-h-dvh items-center justify-center px-6 py-16">

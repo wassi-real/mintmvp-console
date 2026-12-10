@@ -5,7 +5,7 @@
 </script>
 
 <svelte:head>
-	<title>{notFound ? 'Page not found' : 'Something went wrong'} · MintMVP Console</title>
+	<title>{notFound ? 'Page not found' : 'Something went wrong'} · Sympol</title>
 </svelte:head>
 
 <main class="flex min-h-dvh items-center justify-center px-6 py-16">

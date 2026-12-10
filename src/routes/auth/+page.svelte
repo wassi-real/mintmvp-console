@@ -17,7 +17,7 @@
 </script>
 
 <svelte:head>
-	<title>{mode === 'signup' ? 'Sign up' : 'Log in'} · MintMVP Console</title>
+	<title>{mode === 'signup' ? 'Sign up' : 'Log in'} · Sympol</title>
 </svelte:head>
 
 <AuthShell

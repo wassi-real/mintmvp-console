@@ -10,7 +10,7 @@
 </script>
 
 <svelte:head>
-	<title>Choose a new password · MintMVP Console</title>
+	<title>Choose a new password · Sympol</title>
 </svelte:head>
 
 <AuthShell

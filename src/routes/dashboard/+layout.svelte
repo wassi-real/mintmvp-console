@@ -3,13 +3,13 @@
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CreditCard from '@lucide/svelte/icons/credit-card';
 	import FolderKanban from '@lucide/svelte/icons/folder-kanban';
-	import House from '@lucide/svelte/icons/house';
+	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import MenuIcon from '@lucide/svelte/icons/menu';
-	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
-	import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
+	import PanelLeft from '@lucide/svelte/icons/panel-left';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Settings from '@lucide/svelte/icons/settings';
@@ -20,88 +20,77 @@
 	import { fade, fly } from 'svelte/transition';
 	import { page } from '$app/state';
 	import Avatar from '#lib/components/Avatar.svelte';
-	import ProjectOrb from '#lib/components/ProjectOrb.svelte';
 	import Menu from '#lib/components/Menu.svelte';
+	import WorkspaceMark from '#lib/components/WorkspaceMark.svelte';
+	import WorkspaceSearch from '#lib/components/WorkspaceSearch.svelte';
 	import { projectStatus, role as roleOption } from '#lib/constants.ts';
-	import { initials } from '#lib/format.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 
 	const path = $derived(page.url.pathname);
 	const projectId = $derived(page.params.projectId ?? null);
-	/** Inside a project the workspace sidebar shrinks to icons and the project sidebar takes over. */
-	const rail = $derived(Boolean(projectId));
+	const currentProject = $derived(data.projects.find((project) => project.id === projectId) ?? null);
 
 	let drawer = $state(false);
-	/** Full sidebar is on until the person collapses it. Remembered on this browser. */
-	let collapsed = $state(false);
-
-	$effect(() => {
-		collapsed = localStorage.getItem('mint-sidebar') === 'closed';
-	});
-
-	const tips = new Set<HTMLElement>();
-
-	function clearTips() {
-		for (const bubble of tips) bubble.remove();
-		tips.clear();
-	}
-
-	function toggleSidebar() {
-		clearTips();
-		collapsed = !collapsed;
-		localStorage.setItem('mint-sidebar', collapsed ? 'closed' : 'open');
-	}
-
-	function tip(node: HTMLElement, label: string) {
-		let bubble: HTMLDivElement | null = null;
-		const hide = () => {
-			if (!bubble) return;
-			tips.delete(bubble);
-			bubble.remove();
-			bubble = null;
-		};
-		const show = () => {
-			hide();
-			if (!label) return;
-			bubble = document.createElement('div');
-			bubble.className = 'os-tooltip';
-			bubble.textContent = label;
-			const box = node.getBoundingClientRect();
-			bubble.style.top = `${box.top + box.height / 2}px`;
-			bubble.style.left = `${box.right + 12}px`;
-			tips.add(bubble);
-			document.body.appendChild(bubble);
-		};
-		node.addEventListener('mouseenter', show);
-		node.addEventListener('mouseleave', hide);
-		node.addEventListener('pointerdown', hide);
-		node.addEventListener('blur', hide);
-		return {
-			update(next: string) {
-				label = next;
-				if (!next) hide();
-				else if (bubble) bubble.textContent = next;
-			},
-			destroy() {
-				hide();
-				node.removeEventListener('mouseenter', show);
-				node.removeEventListener('mouseleave', hide);
-				node.removeEventListener('pointerdown', hide);
-				node.removeEventListener('blur', hide);
-			}
-		};
-	}
 	let theme = $state<'dark' | 'light'>('dark');
+	let sidebarOverride = $state<number | null>(null);
+	let dragging = $state(false);
+	let dragStartX = 0;
+	let dragStartWidth = 226;
+	const sidebarWidth = $derived(sidebarOverride ?? data.sidebar);
+
 	$effect(() => {
 		theme = data.theme;
 	});
 	$effect(() => {
 		void path;
 		drawer = false;
-		clearTips();
 	});
+
+	function limitSidebar(next: number): number {
+		if (next < 160) return 0;
+		if (next < 200) return 200;
+		return Math.min(320, Math.round(next));
+	}
+
+	function onResizeDown(event: PointerEvent) {
+		if (event.button !== 0) return;
+		dragging = true;
+		dragStartX = event.clientX;
+		dragStartWidth = sidebarWidth;
+		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+	}
+
+	function onResizeMove(event: PointerEvent) {
+		if (!dragging) return;
+		const next = dragStartWidth + event.clientX - dragStartX;
+		sidebarOverride =
+			dragStartWidth === 0
+				? next < 48
+					? 0
+					: Math.min(320, Math.max(200, Math.round(next)))
+				: limitSidebar(next);
+	}
+
+	function onResizeUp() {
+		dragging = false;
+		document.cookie = `sidebar=${sidebarWidth}; path=/; max-age=31536000; samesite=lax`;
+	}
+
+	function setSidebar(next: number) {
+		sidebarOverride = next;
+		document.cookie = `sidebar=${next}; path=/; max-age=31536000; samesite=lax`;
+	}
+
+	function onResizeKey(event: KeyboardEvent) {
+		if (event.key === 'ArrowLeft') setSidebar(sidebarWidth <= 200 ? 0 : sidebarWidth - 16);
+		else if (event.key === 'ArrowRight') setSidebar(sidebarWidth === 0 ? 226 : Math.min(320, sidebarWidth + 16));
+		else if (event.key === 'Home') setSidebar(0);
+		else if (event.key === 'End') setSidebar(320);
+		else return;
+		event.preventDefault();
+	}
 
 	function toggleTheme() {
 		theme = theme === 'dark' ? 'light' : 'dark';
@@ -110,106 +99,61 @@
 	}
 
 	const links = $derived([
-		{ href: '/dashboard', label: 'Today', icon: House, current: path === '/dashboard' },
+		{ href: '/dashboard', label: 'Overview', icon: LayoutGrid, current: path === '/dashboard' },
+		{
+			href: '/dashboard/notifications',
+			label: 'For you',
+			icon: CircleCheck,
+			current: path.startsWith('/dashboard/notifications'),
+			count: data.unread
+		},
 		{
 			href: '/dashboard/projects',
 			label: 'Projects',
 			icon: FolderKanban,
 			current: path === '/dashboard/projects'
-		},
-		{
-			href: '/dashboard/notifications',
-			label: 'Notifications',
-			icon: Bell,
-			current: path.startsWith('/dashboard/notifications'),
-			count: data.unread
-		},
-		{
-			href: '/dashboard/members',
-			label: 'People',
-			icon: Users,
-			current: path.startsWith('/dashboard/members')
-		},
-		{
-			href: '/dashboard/billing',
-			label: 'Plan',
-			icon: CreditCard,
-			current: path.startsWith('/dashboard/billing')
-		},
-		{
-			href: '/docs',
-			label: 'Docs',
-			icon: BookOpen,
-			current: path.startsWith('/docs')
-		},
-		{
-			href: '/dashboard/settings',
-			label: 'Workspace settings',
-			icon: Settings,
-			current: path.startsWith('/dashboard/settings')
 		}
 	]);
 
 	const shownProjects = $derived(data.projects.filter((project) => project.status !== 'archived'));
-	const dots: Record<string, string> = {
-		ok: 'bg-ok',
-		warn: 'bg-warn',
-		bad: 'bg-bad',
-		info: 'bg-info',
-		neutral: 'bg-faint'
-	};
+	const pageLabel = $derived(
+		path.startsWith('/dashboard/notifications')
+			? 'For you'
+			: path.startsWith('/dashboard/members')
+				? 'People'
+				: path.startsWith('/dashboard/billing')
+					? 'Plan'
+					: path.startsWith('/dashboard/settings')
+						? 'Settings'
+						: path.startsWith('/dashboard/account')
+							? 'Account'
+							: path.startsWith('/dashboard/projects')
+								? 'Projects'
+								: 'Overview'
+	);
 </script>
 
-{#snippet sidebar(compact: boolean, toggleable = true)}
-	{#if toggleable}
-		<div class="mb-2 flex {compact ? 'justify-center' : ''}">
-			<button
-				type="button"
-				class="btn btn-ghost {compact ? 'btn-icon' : ''}"
-				aria-label={compact ? 'Show sidebar' : 'Hide sidebar'}
-				use:tip={compact ? 'Show sidebar' : ''}
-				onclick={toggleSidebar}
-			>
-				{#if compact}
-					<PanelLeftOpen size={20} />
-				{:else}
-					<PanelLeftClose size={20} /> Hide sidebar
-				{/if}
-			</button>
-		</div>
-	{/if}
-	<!-- Workspace switcher -->
+{#snippet sidebar()}
+	<a href="/dashboard" class="mb-4 flex items-center gap-3 px-2 no-underline">
+		<img src="/Sympol-logo.png" alt="" width="36" height="36" class="size-9 rounded-[10px]" />
+		<span class="brand-word">sympol<span>.</span></span>
+	</a>
+
 	<Menu>
 		{#snippet trigger({ open, toggle })}
 			<button
 				type="button"
-				class="flex w-full items-center gap-3 rounded-block p-2 text-left transition-colors hover:bg-surface-2 {compact
-					? 'justify-center'
-					: ''}"
+				class="flex w-full items-center gap-3 rounded-block border border-line bg-surface-2 p-2 text-left transition-colors hover:bg-surface-3"
 				aria-haspopup="true"
 				aria-expanded={open}
-				use:tip={compact ? data.workspace.name : ''}
 				onclick={toggle}
 			>
-				<span
-					class="flex shrink-0 items-center justify-center rounded-block bg-accent font-bold text-accent-fg {compact
-						? 'size-8 text-xs'
-						: 'size-11 text-[0.95rem]'}"
-					aria-hidden="true"
-				>
-					{initials(data.workspace.name)}
+				<WorkspaceMark name={data.workspace.name} mark={data.workspace.logo} size={32} />
+				<span class="min-w-0 flex-1">
+					<span class="block truncate text-sm font-semibold">{data.workspace.name}</span>
+					<span class="block truncate text-[0.75rem] text-muted">{roleOption(data.workspace.role).label}</span>
 				</span>
-				{#if !compact}
-					<span class="min-w-0 flex-1">
-						<span class="block truncate font-bold tracking-tight">{data.workspace.name}</span>
-						<span class="block truncate text-[0.82rem] text-muted">
-							{roleOption(data.workspace.role).label}
-						</span>
-					</span>
-					<ChevronsUpDown size={18} class="shrink-0 text-faint" />
-				{:else}
-					<span class="sr-only">{data.workspace.name}: switch workspace</span>
-				{/if}
+				<ChevronsUpDown size={16} class="shrink-0 text-faint" />
 			</button>
 		{/snippet}
 
@@ -218,12 +162,7 @@
 			<form method="POST" action="/dashboard/switch">
 				<input type="hidden" name="organization_id" value={workspace.id} />
 				<button type="submit" class="menu-item" disabled={workspace.active}>
-					<span
-						class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-3 text-[0.78rem] font-bold"
-						aria-hidden="true"
-					>
-						{initials(workspace.name)}
-					</span>
+					<WorkspaceMark name={workspace.name} mark={workspace.logo} size={32} />
 					<span class="min-w-0 flex-1 truncate">{workspace.name}</span>
 					{#if workspace.active}<Check size={18} class="shrink-0" aria-label="Current" />{/if}
 				</button>
@@ -235,121 +174,92 @@
 		</a>
 	</Menu>
 
-	<nav class="mt-5 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto" aria-label="Workspace">
+	<nav class="mt-6 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto" aria-label="Workspace">
+		<p class="nav-heading" style="margin-top: 0">Workspace</p>
 		<ul class="grid gap-1">
 			{#each links as link (link.href)}
 				<li>
-					<a
-						href={link.href}
-						class="nav-item {compact ? 'justify-center px-0!' : ''}"
-						aria-current={link.current ? 'page' : undefined}
-						use:tip={compact ? link.label : ''}
-					>
-						<span class="relative shrink-0">
-							<link.icon size={21} />
-							{#if compact && link.count}
-								<span class="absolute -top-1 -right-1 size-2.5 rounded-full bg-bad"></span>
-							{/if}
-						</span>
-						{#if compact}
-							<span class="sr-only">{link.label}</span>
-						{:else}
-							<span class="flex-1 truncate">{link.label}</span>
-							{#if link.count}
-								<span
-									class="rounded-full bg-accent px-2 py-0.5 text-[0.75rem] font-bold text-accent-fg tabular-nums"
-								>
-									{link.count > 99 ? '99+' : link.count}
-									<span class="sr-only">unread</span>
-								</span>
-							{/if}
+					<a href={link.href} class="nav-item" aria-current={link.current ? 'page' : undefined}>
+						<link.icon size={18} class="shrink-0" />
+						<span class="flex-1 truncate">{link.label}</span>
+						{#if link.count}
+							<span class="rounded-full bg-surface-3 px-2 py-0.5 text-[0.75rem] font-semibold text-fg tabular-nums">
+								{link.count > 99 ? '99+' : link.count}
+								<span class="sr-only">unread</span>
+							</span>
 						{/if}
 					</a>
 				</li>
 			{/each}
 		</ul>
 
-		{#if compact}
-			<div class="mx-auto my-4 h-px w-8 bg-line"></div>
-		{:else}
-			<p class="nav-heading">Projects</p>
-		{/if}
-
-		<ul class="grid gap-1">
+		<div class="mt-4 mb-1 flex items-center justify-between px-3">
+			<p class="nav-heading" style="margin: 0; padding: 0">Pinned projects</p>
+			{#if data.canEdit}
+				<a href="/dashboard/projects?new=1" class="text-muted hover:text-fg" aria-label="New project">
+					<Plus size={16} />
+				</a>
+			{/if}
+		</div>
+		<ul class="grid gap-0.5">
 			{#each shownProjects as project (project.id)}
 				{@const current = projectId === project.id}
 				<li>
-					<a
-						href="/dashboard/projects/{project.id}"
-						class="nav-item {compact ? 'justify-center px-0!' : ''}"
-						aria-current={current ? 'page' : undefined}
-						use:tip={compact ? project.name : ''}
-					>
-						{#if compact}
-							<ProjectOrb style={project.orb.style} color={project.orb.color} size={28} />
-							<span class="sr-only">{project.name}</span>
-						{:else}
-							<ProjectOrb style={project.orb.style} color={project.orb.color} size={22} />
-							<span class="flex-1 truncate">{project.name}</span>
-							<span
-								class="size-2 shrink-0 rounded-full {dots[projectStatus(project.status).tone ?? 'neutral']}"
-								aria-hidden="true"
-							></span>
-						{/if}
+					<a href="/dashboard/projects/{project.id}" class="nav-item" aria-current={current ? 'page' : undefined}>
+						<span
+							class="size-2 shrink-0 rounded-full {projectStatus(project.status).tone === 'ok'
+								? 'bg-ok'
+								: projectStatus(project.status).tone === 'warn'
+									? 'bg-warn'
+									: projectStatus(project.status).tone === 'bad'
+										? 'bg-bad'
+										: 'bg-faint'}"
+							aria-hidden="true"
+						></span>
+						<span class="flex-1 truncate">{project.name}</span>
 					</a>
 				</li>
 			{/each}
-			{#if data.canEdit}
-				<li>
-					<a
-						href="/dashboard/projects?new=1"
-						class="nav-item {compact ? 'justify-center px-0!' : ''}"
-						use:tip={compact ? 'New project' : ''}
-					>
-						<Plus size={21} class="shrink-0" />
-						{#if compact}<span class="sr-only">New project</span>{:else}New project{/if}
-					</a>
-				</li>
-			{/if}
 		</ul>
 	</nav>
 
-	<!-- Account -->
-	<div class="mt-3 flex items-center gap-1 border-t border-line pt-3 {compact ? 'flex-col' : ''}">
-		<div class="min-w-0 {compact ? 'w-full' : 'flex-1'}">
+	<div class="mt-3 border-t border-line pt-3">
 		<Menu placement="above">
 			{#snippet trigger({ open, toggle })}
 				<button
 					type="button"
-					class="flex w-full items-center gap-3 rounded-block p-2 text-left transition-colors hover:bg-surface-2 {compact
-						? 'justify-center'
-						: ''}"
+					class="flex w-full items-center gap-3 rounded-block p-2 text-left transition-colors hover:bg-surface-2"
 					aria-haspopup="true"
 					aria-expanded={open}
-					use:tip={compact ? 'Your account' : ''}
 					onclick={toggle}
 				>
-					<Avatar name={data.me.name} src={data.me.avatarUrl} size={compact ? 32 : 44} />
-					{#if !compact}
-						<span class="min-w-0 flex-1">
-							<span class="block truncate font-semibold">{data.me.name}</span>
-							<span class="block truncate text-[0.82rem] text-muted">
-								{data.me.username ? `@${data.me.username}` : data.me.email}
-							</span>
-						</span>
-						<ChevronsUpDown size={18} class="shrink-0 text-faint" />
-					{:else}
-						<span class="sr-only">Your account</span>
-					{/if}
+					<Avatar name={data.me.name} src={data.me.avatarUrl} size={36} />
+					<span class="min-w-0 flex-1">
+						<span class="block truncate text-sm font-semibold">{data.me.name}</span>
+						<span class="block truncate text-[0.75rem] text-muted">Your account</span>
+					</span>
+					<ChevronsUpDown size={16} class="shrink-0 text-faint" />
 				</button>
 			{/snippet}
 
 			<a href="/dashboard/account" class="menu-item">
 				<UserRound size={18} class="text-muted" /> Your account
 			</a>
+			<a href="/dashboard/members" class="menu-item">
+				<Users size={18} class="text-muted" /> People
+			</a>
+			<a href="/dashboard/billing" class="menu-item">
+				<CreditCard size={18} class="text-muted" /> Plan
+			</a>
+			<a href="/dashboard/settings" class="menu-item">
+				<Settings size={18} class="text-muted" /> Workspace settings
+			</a>
+			<a href="/docs" class="menu-item">
+				<BookOpen size={18} class="text-muted" /> Docs
+			</a>
 			<button type="button" class="menu-item" onclick={toggleTheme}>
 				{#if theme === 'dark'}
-					<Sun size={18} class="text-muted" /> White mode
+					<Sun size={18} class="text-muted" /> Light mode
 				{:else}
 					<Moon size={18} class="text-muted" /> Dark mode
 				{/if}
@@ -361,72 +271,101 @@
 				</button>
 			</form>
 		</Menu>
-		</div>
-		<button
-			type="button"
-			class="btn btn-ghost btn-icon shrink-0"
-			aria-label={theme === 'dark' ? 'White mode' : 'Dark mode'}
-			aria-pressed={theme === 'light'}
-			use:tip={compact ? (theme === 'dark' ? 'White mode' : 'Dark mode') : ''}
-			onclick={toggleTheme}
-		>
-			{#if theme === 'dark'}
-				<Sun size={18} />
-			{:else}
-				<Moon size={18} />
-			{/if}
-		</button>
 	</div>
 {/snippet}
 
-<a
-	href="#main"
-	class="btn btn-primary sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50"
->
+<a href="#main" class="btn btn-primary sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50">
 	Skip to content
 </a>
 
-<div class="flex h-dvh overflow-hidden bg-bg lg:gap-3 lg:p-3">
+<div class="relative flex h-dvh overflow-hidden bg-bg text-fg" class:select-none={dragging}>
 	<aside
-		class="float-panel hidden shrink-0 flex-col py-3 transition-[width] duration-300 ease-(--ease) lg:flex {collapsed
-			? 'w-[4.75rem] px-2'
-			: 'w-[18.5rem] px-3'}"
+		class="hidden shrink-0 flex-col overflow-hidden border-line bg-surface lg:flex {sidebarWidth === 0
+			? 'border-r-0 px-0'
+			: 'border-r px-3 py-4'}"
+		style="width: {sidebarWidth}px"
 	>
-		{@render sidebar(collapsed)}
+		{#if sidebarWidth > 0}
+			{@render sidebar()}
+		{/if}
 	</aside>
+	<button
+		type="button"
+		class="sidebar-resize hidden lg:block"
+		style="left: {sidebarWidth}px"
+		aria-label={sidebarWidth === 0 ? 'Show sidebar' : `Sidebar width ${sidebarWidth} pixels. Drag to resize.`}
+		onpointerdown={onResizeDown}
+		onpointermove={onResizeMove}
+		onpointerup={onResizeUp}
+		onpointercancel={onResizeUp}
+		onkeydown={onResizeKey}
+	></button>
 
 	<div class="flex min-w-0 flex-1 flex-col">
-		<!-- Top bar (phones and tablets) -->
-		<header class="flex items-center gap-3 border-b border-line px-4 py-3 lg:hidden">
+		<header class="flex h-[64px] shrink-0 items-center gap-3 border-b border-line px-4 sm:px-6 lg:h-[73px] lg:px-8">
+			{#if sidebarWidth === 0}
+				<button
+					type="button"
+					class="btn btn-icon hidden lg:inline-flex"
+					aria-label="Show sidebar"
+					onclick={() => setSidebar(226)}
+				>
+					<PanelLeft size={18} />
+				</button>
+			{/if}
 			<button
 				type="button"
-				class="btn btn-icon"
+				class="btn btn-icon lg:hidden"
 				aria-label="Open menu"
 				aria-expanded={drawer}
 				onclick={() => (drawer = true)}
 			>
-				<MenuIcon size={22} />
+				<MenuIcon size={20} />
 			</button>
-			<a href="/dashboard" class="flex min-w-0 flex-1 items-center gap-2.5 no-underline">
-				<img src="/logo-64.png" alt="" width="36" height="36" class="size-9 rounded-[10px]" />
-				<span class="truncate text-lg font-bold tracking-tight">{data.workspace.name}</span>
-			</a>
-			<a href="/dashboard/notifications" class="btn btn-icon relative" aria-label="Notifications">
-				<Bell size={21} />
-				{#if data.unread}
-					<span class="absolute top-2.5 right-2.5 size-2.5 rounded-full bg-bad"></span>
+			<nav class="flex min-w-0 flex-1 items-center gap-2 text-sm text-muted" aria-label="Breadcrumb">
+				<a href="/dashboard" class="shrink-0 no-underline hover:text-fg">Workspace</a>
+				<span aria-hidden="true">/</span>
+				{#if currentProject}
+					<a href="/dashboard/projects" class="shrink-0 no-underline hover:text-fg">Projects</a>
+					<span aria-hidden="true">/</span>
+					<span class="truncate text-fg">{currentProject.name}</span>
+				{:else}
+					<span class="truncate text-fg">{pageLabel}</span>
 				{/if}
+			</nav>
+			<WorkspaceSearch />
+			<span class="hidden h-[22px] w-px bg-line sm:block" aria-hidden="true"></span>
+			<button
+				type="button"
+				class="btn btn-icon"
+				aria-label={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+				aria-pressed={theme === 'light'}
+				onclick={toggleTheme}
+			>
+				{#if theme === 'dark'}
+					<Sun size={18} />
+				{:else}
+					<Moon size={18} />
+				{/if}
+			</button>
+			<a href="/dashboard/notifications" class="btn btn-icon relative" aria-label="For you">
+				<Bell size={18} />
+				{#if data.unread}
+					<span class="absolute top-2 right-2 size-2 rounded-full bg-accent"></span>
+				{/if}
+			</a>
+			<a href="/dashboard/account" class="hidden sm:block" aria-label="Your account">
+				<Avatar name={data.me.name} src={data.me.avatarUrl} size={32} />
 			</a>
 		</header>
 
-		<!-- The "window": everything the person is working on -->
-		<div id="main" class="flex min-h-0 flex-1 gap-3 overflow-hidden">
-			{#if rail}
+		<div id="main" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+			{#if projectId}
 				{@render children()}
 			{:else}
-				<main class="float-panel min-w-0 flex-1 overflow-y-auto">
+				<main class="min-h-0 flex-1 overflow-y-auto">
 					{#key path}
-						<div class="mx-auto w-full max-w-6xl px-5 py-6 sm:px-8 lg:px-8 lg:py-7">
+						<div class="mx-auto w-full max-w-[1550px] px-4 py-6 sm:px-8 sm:py-8">
 							{@render children()}
 						</div>
 					{/key}
@@ -436,7 +375,6 @@
 	</div>
 </div>
 
-<!-- Menu drawer (phones and tablets) -->
 {#if drawer}
 	<div class="fixed inset-0 z-40 lg:hidden">
 		<button
@@ -447,7 +385,7 @@
 			onclick={() => (drawer = false)}
 		></button>
 		<aside
-			class="absolute inset-y-0 left-0 flex w-[min(20rem,calc(100vw-3rem))] flex-col rounded-r-block-xl border-r border-line bg-surface p-3"
+			class="absolute inset-y-0 left-0 flex w-[min(20rem,calc(100vw-3rem))] flex-col border-r border-line bg-surface p-3"
 			transition:fly={{ x: -320, duration: 260 }}
 		>
 			<button
@@ -458,7 +396,36 @@
 			>
 				<X size={18} />
 			</button>
-			{@render sidebar(false, false)}
+			{@render sidebar()}
 		</aside>
 	</div>
 {/if}
+
+<style>
+	.sidebar-resize {
+		position: absolute;
+		top: 0;
+		z-index: 30;
+		width: 18px;
+		height: 100%;
+		margin-left: -9px;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: col-resize;
+		touch-action: none;
+	}
+	.sidebar-resize::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 8px;
+		width: 2px;
+		background: var(--line);
+	}
+	.sidebar-resize:hover::after,
+	.sidebar-resize:focus-visible::after {
+		background: var(--accent);
+	}
+</style>

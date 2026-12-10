@@ -123,7 +123,7 @@
 		}
 		if (current === 'profile' && usernameState.status === 'bad') return false;
 		if (current === 'about') {
-			aboutError = useCases.length === 0 ? 'Choose at least one way you want to use MintMVP Console.' : '';
+			aboutError = useCases.length === 0 ? 'Choose at least one way you want to use Sympol.' : '';
 			if (aboutError) return false;
 		}
 		return true;
@@ -135,14 +135,14 @@
 </script>
 
 <svelte:head>
-	<title>Set up your account · MintMVP Console</title>
+	<title>Set up your account · Sympol</title>
 </svelte:head>
 
 <main class="mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-4 py-10 sm:py-14">
 	<div class="flex items-center justify-between gap-4">
 		<div class="flex items-center gap-3">
-			<img src="/logo-64.png" alt="" width="48" height="48" class="size-12 rounded-block" />
-			<span class="text-xl font-bold tracking-tight">MintMVP Console</span>
+			<img src="/Sympol-logo.png" alt="" width="48" height="48" class="size-12 rounded-[14px]" />
+			<span class="brand-word text-xl">sympol<span>.</span></span>
 		</div>
 		<form method="POST" action="/auth/logout">
 			<button type="submit" class="btn btn-ghost btn-sm">Log out</button>
@@ -310,7 +310,7 @@
 			<!-- Step: about -->
 			<section data-step="about" class="panel animate-rise p-6 sm:p-9" hidden={interactive && current !== 'about'}>
 				<h2 class="text-2xl">About you</h2>
-				<p class="mt-2 text-muted">Your answers help us make MintMVP Console better. Only you can see them.</p>
+				<p class="mt-2 text-muted">Your answers help us make Sympol better. Only you can see them.</p>
 
 				<fieldset class="mt-7">
 					<legend class="label">What best describes you?</legend>
@@ -335,7 +335,7 @@
 				</fieldset>
 
 				<fieldset class="mt-8">
-					<legend class="label">How do you want to use MintMVP Console?</legend>
+					<legend class="label">How do you want to use Sympol?</legend>
 					<p class="hint mt-0 mb-2">Choose everything that applies.</p>
 					<div class="grid gap-3 sm:grid-cols-2">
 						{#each USE_CASES as option (option.value)}

@@ -9,7 +9,7 @@ import { board, type WorkScope } from './work.ts';
 export function installableSkill(origin: string): string {
 	const api = `${origin}/api/v1`;
 	return [
-		'# Mint skill',
+		'# Sympol skill',
 		'',
 		'Read this before you touch the product. No API key is required to read it or to install it.',
 		`Install: save ${api}/skill?install=1 as SKILL.md.`,
@@ -21,7 +21,7 @@ export function installableSkill(origin: string): string {
 		'A create response is JSON: { "data": { "id": "..." } }. Use data.id on the next call. Errors are { "error": "..." } with a status of 400, 403, 409, or 402.',
 		'',
 		'## Be strict',
-		'A change is a chain of different jobs. Do them in this order. Do not start coding, and do not skip a layer. Do not approve, accept, or drop unless the person told you to in this conversation. When they do, you mark it here. They do not have to open Mint.',
+		'A change is a chain of different jobs. Do them in this order. Do not start coding, and do not skip a layer. Do not approve, accept, or drop unless the person told you to in this conversation. When they do, you mark it here. They do not have to open Sympol.',
 		'',
 		'1. Report. What do we want?',
 		`POST ${api}/reports`,
@@ -59,7 +59,7 @@ export function installableSkill(origin: string): string {
 		'If building reveals a new ask, POST a new report. Do not quietly change the task. Extra scope is POST /work/<id>/scope with {"proposal":"...","reason":"..."}, then you wait.',
 		'',
 		'## What you must not do',
-		'Do not approve a spec, approve a task, accept a result, decide a scope change, or drop work unless the person told you to. Mint records your agent name and the time. The person can still do the same actions in the app.',
+		'Do not approve a spec, approve a task, accept a result, decide a scope change, or drop work unless the person told you to. Sympol records your agent name and the time. The person can still do the same actions in the app.',
 		`Docs: ${origin}/docs`
 	].join('\n');
 }
@@ -114,7 +114,7 @@ export async function buildProjectSkill(input: {
 	lines.push(`# Skill: ${project.name}`);
 	lines.push('');
 	lines.push(
-		'You are working in Mint Console on this project only. Your API key cannot read other projects, other workspaces, keys, or stored provider tokens.'
+		'You are working in Sympol on this project only. Your API key cannot read other projects, other workspaces, keys, or stored provider tokens.'
 	);
 	if (input.agent) lines.push(`This request is from “${input.agent}”. Keep sending that name in X-Agent-Name.`);
 	lines.push('');
@@ -171,11 +171,11 @@ export async function buildProjectSkill(input: {
 	lines.push('7. When the person accepts the result, POST /work/{id}/accept. Then POST /work/{id}/release with "version". Release before acceptance returns 409. POST /work/{id}/drop with "note" when they tell you to drop it.');
 	lines.push('');
 	lines.push('## What you must not do');
-	lines.push('Do not approve a spec, approve a task, accept a result, decide a scope change, or drop work unless the person told you to in this conversation. Those calls are allowed, and Mint stores your name and the time. The person can still do the same actions in the app.');
+	lines.push('Do not approve a spec, approve a task, accept a result, decide a scope change, or drop work unless the person told you to in this conversation. Those calls are allowed, and Sympol stores your name and the time. The person can still do the same actions in the app.');
 	lines.push('');
-	lines.push('## What Mint records');
+	lines.push('## What Sympol records');
 	lines.push('- A claim, a note, a handoff, a check, and a scope proposal are stored on that work item. The next person sees them on the work page without your chat.');
-	lines.push('- A passing check, a scope proposal, a new plan you create, and a reopen also notify owners and developers inside Mint.');
+	lines.push('- A passing check, a scope proposal, a new plan you create, and a reopen also notify owners and developers inside Sympol.');
 	lines.push('- A handoff does not send email. The next person finds it on the work item.');
 	lines.push('- On 429, wait the number of seconds in Retry-After.');
 	lines.push('');
@@ -232,6 +232,6 @@ export async function buildProjectSkill(input: {
 	lines.push(`Base: ${api}`);
 	lines.push('Headers: Authorization: Bearer <project key>, X-Agent-Name: <your name>');
 	lines.push(`Docs: ${origin}/docs`);
-	lines.push(`This project in Mint: ${origin}/dashboard/projects/${scope.project.id}`);
+	lines.push(`This project in Sympol: ${origin}/dashboard/projects/${scope.project.id}`);
 	return lines.join('\n');
 }

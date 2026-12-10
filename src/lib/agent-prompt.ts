@@ -2,7 +2,7 @@
 
 export function agentPrompt(input: { project: string; apiBase: string; docsUrl: string; key?: string }): string {
 	const key = input.key || '<paste the key from Mint>';
-	return `You are working on the project "${input.project}". Mint Console holds the plans I approved and the record of what happened. Use it as the source of truth.
+	return `You are working on the project "${input.project}". Sympol holds the plans I approved and the record of what happened. Use it as the source of truth.
 
 API: ${input.apiBase}
 Send these headers on every request:

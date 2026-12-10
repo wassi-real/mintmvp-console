@@ -41,7 +41,7 @@
 </script>
 
 <svelte:head>
-	<title>Your account · MintMVP Console</title>
+	<title>Your account · Sympol</title>
 </svelte:head>
 
 <PageHeader title="Your account" description="Your profile is the same in every workspace." />
